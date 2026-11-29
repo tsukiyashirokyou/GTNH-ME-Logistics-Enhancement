@@ -27,8 +27,9 @@ public class MEEnergyTransferTest {
         return Arrays.asList(
             new Object[][] { { "sourceLossIsChargedAtAdmissionAndPartialSpaceIsExact" },
                 { "everyRoundingCreditMatchesIndependentBigIntegerOracle" },
+                { "everyTierPairTransfersWithinNativeCapacityAndSourceRate" },
                 { "grossBudgetReserveNegativeAndOverCapacityStocksAreSafe" },
-                { "staleColorChannelGridRoleVoltageAndTimeNeverCharge" }, { "nativeMarkDirtyReentryCannotDebitTwice" },
+                { "staleColorChannelGridRoleAndTimeNeverCharge" }, { "nativeMarkDirtyReentryCannotDebitTwice" },
                 { "competingTransfersReadFreshBalancesAndDoNotOverdraw" } });
     }
 

@@ -396,24 +396,24 @@ public class MEEnergyAENetworkFixture {
             assertSame(node.node, source.getGridNode(side));
         frame.cache.onUpdateTick();
         assertEquals(1, frame.cache.memberCount());
-        assertEquals(1, frame.cache.activeCount(Role.DYNAMO, 5, 0));
+        assertEquals(1, frame.cache.activeCount(Role.DYNAMO, 0));
         frame.cache.removeNode(node.node, source);
         frame.cache.removeNode(node.node, source);
         assertEquals(0, frame.cache.memberCount());
-        assertNull(frame.cache.first(Role.DYNAMO, 5, 0));
+        assertNull(frame.cache.first(Role.DYNAMO, 0));
     }
 
     public void smallAndLargeGroupsKeepStableTicksScanFree() throws Exception {
         for (final int size : new int[] { 1, 32, 400 }) {
             final Frame frame = new Frame();
             final List<FakeNode> nodes = new ArrayList<>();
-            final int[][][] expected = new int[2][9][17];
+            final int[][] expected = new int[2][17];
             for (int index = 0; index < size; index++) {
                 final Role role = index % 2 == 0 ? Role.DYNAMO : Role.ENERGY;
                 final int tier = 5 + index % 9;
                 final int color = index % 17;
                 nodes.add(frame.add(hatch(role, tier, 4), color));
-                expected[role.ordinal()][tier - 5][color]++;
+                expected[role.ordinal()][color]++;
             }
             frame.cache.onUpdateTick();
             while (frame.cache.refreshPending()) {
@@ -421,29 +421,23 @@ public class MEEnergyAENetworkFixture {
                 frame.cache.onUpdateTick();
             }
             int count = 0;
-            for (final Role role : Role.values())
-                for (int tier = 5; tier <= 13; tier++) for (int color = 0; color < 17; color++) {
-                    assertEquals(expected[role.ordinal()][tier - 5][color], frame.cache.activeCount(role, tier, color));
-                    for (MEEnergyGridCache.Member member = frame.cache.first(role, tier, color); member
-                        != null; member = member.next()) {
-                        assertTrue(member.isCurrent());
-                        assertEquals(
-                            role,
-                            member.endpoint()
-                                .spec()
-                                .role());
-                        assertEquals(
-                            tier,
-                            member.endpoint()
-                                .spec()
-                                .tier());
-                        assertEquals(
-                            color,
-                            member.endpoint()
-                                .businessColor());
-                        count++;
-                    }
+            for (final Role role : Role.values()) for (int color = 0; color < 17; color++) {
+                assertEquals(expected[role.ordinal()][color], frame.cache.activeCount(role, color));
+                for (MEEnergyGridCache.Member member = frame.cache.first(role, color); member
+                    != null; member = member.next()) {
+                    assertTrue(member.isCurrent());
+                    assertEquals(
+                        role,
+                        member.endpoint()
+                            .spec()
+                            .role());
+                    assertEquals(
+                        color,
+                        member.endpoint()
+                            .businessColor());
+                    count++;
                 }
+            }
             assertEquals(size, count);
             final long refreshes = frame.cache.refreshes();
             int activeQueries = 0;
@@ -471,18 +465,18 @@ public class MEEnergyAENetworkFixture {
         source.machine()
             .setEUVar(20000);
         frame.cache.onUpdateTick();
-        final long epoch = frame.cache.epoch(5);
+        final long epoch = frame.cache.epoch();
         final long refreshes = frame.cache.refreshes();
         final int updates = node.updates;
         final int queries = frame.world.neighborQueries;
         ((BaseMetaTileEntity) source.machine()
             .getBaseMetaTileEntity()).setColorization((byte) 2);
         for (int event = 0; event < 100; event++) source.meChannelsChanged(new MENetworkChannelsChanged());
-        assertFalse(frame.cache.isEpochValid(5, epoch));
+        assertFalse(frame.cache.isEpochValid(epoch));
         frame.cache.onUpdateTick();
         assertEquals(refreshes + 1, frame.cache.refreshes());
-        assertEquals(0, frame.cache.activeCount(Role.DYNAMO, 5, 0));
-        assertEquals(1, frame.cache.activeCount(Role.DYNAMO, 5, 3));
+        assertEquals(0, frame.cache.activeCount(Role.DYNAMO, 0));
+        assertEquals(1, frame.cache.activeCount(Role.DYNAMO, 3));
         assertEquals(
             AEColor.Transparent,
             source.getProxy()
@@ -513,10 +507,10 @@ public class MEEnergyAENetworkFixture {
                 .rateBudget()
                 .tokens(MEEnergyTickClock.now()));
         assertFalse(
-            frame.cache.first(Role.DYNAMO, 5, 1)
+            frame.cache.first(Role.DYNAMO, 1)
                 .isCurrent());
         frame.cache.onUpdateTick();
-        assertEquals(0, frame.cache.activeCount(Role.DYNAMO, 5, 1));
+        assertEquals(0, frame.cache.activeCount(Role.DYNAMO, 1));
         advance(1000);
         assertEquals(
             rate * 19,
@@ -527,7 +521,7 @@ public class MEEnergyAENetworkFixture {
         frame.booting = true;
         frame.cache.powerChanged(new MENetworkPowerStatusChange());
         frame.cache.onUpdateTick();
-        assertEquals(0, frame.cache.activeCount(Role.DYNAMO, 5, 1));
+        assertEquals(0, frame.cache.activeCount(Role.DYNAMO, 1));
         frame.booting = false;
         frame.cache.bootChanged(new MENetworkBootingStatusChange(false));
         frame.cache.onUpdateTick();
@@ -546,7 +540,7 @@ public class MEEnergyAENetworkFixture {
                 .rateBudget()
                 .tokens(MEEnergyTickClock.now()));
         frame.cache.onUpdateTick();
-        assertEquals(0, frame.cache.activeCount(Role.DYNAMO, 5, 1));
+        assertEquals(0, frame.cache.activeCount(Role.DYNAMO, 1));
     }
 
     public void migrationAndStorageCallbacksNeverMoveEu() throws Exception {
@@ -557,8 +551,8 @@ public class MEEnergyAENetworkFixture {
             .setEUVar(5000);
         credit(source, 18);
         first.cache.onUpdateTick();
-        final MEEnergyGridCache.Member old = first.cache.first(Role.DYNAMO, 5, 0);
-        final long epoch = first.cache.epoch(5);
+        final MEEnergyGridCache.Member old = first.cache.first(Role.DYNAMO, 0);
+        final long epoch = first.cache.epoch();
         advance(10);
         assertTrue(
             source.energyState()
@@ -573,7 +567,7 @@ public class MEEnergyAENetworkFixture {
         assertEquals(0, first.cache.memberCount());
         assertEquals(1, second.cache.memberCount());
         assertFalse(old.isCurrent());
-        assertFalse(first.cache.isEpochValid(5, epoch));
+        assertFalse(first.cache.isEpochValid(epoch));
         assertEquals(
             0,
             source.energyState()
@@ -640,7 +634,7 @@ public class MEEnergyAENetworkFixture {
         first.cache.removeNode(original.node, hatch(Role.ENERGY, 5, 4));
         assertEquals(1, first.cache.memberCount());
         assertTrue(
-            first.cache.first(Role.DYNAMO, 5, 0)
+            first.cache.first(Role.DYNAMO, 0)
                 .isCurrent());
     }
 
@@ -649,7 +643,7 @@ public class MEEnergyAENetworkFixture {
         final IMEEnergyEndpoint original = hatch(Role.ENERGY, 5, 4);
         frame.add(original, 0);
         frame.cache.onUpdateTick();
-        final MEEnergyGridCache.Member old = frame.cache.first(Role.ENERGY, 5, 0);
+        final MEEnergyGridCache.Member old = frame.cache.first(Role.ENERGY, 0);
         final IMEEnergyEndpoint replacement = hatch(Role.ENERGY, 5, 4);
         replacement.machine()
             .setBaseMetaTileEntity(
@@ -658,7 +652,7 @@ public class MEEnergyAENetworkFixture {
         assertFalse(old.isCurrent());
         original.meChannelsChanged(new MENetworkChannelsChanged());
         frame.cache.onUpdateTick();
-        assertEquals(0, frame.cache.activeCount(Role.ENERGY, 5, 0));
+        assertEquals(0, frame.cache.activeCount(Role.ENERGY, 0));
         final IMEEnergyEndpoint invalid = hatch(Role.DYNAMO, 5, 4);
         attach(invalid);
         final NBTTagCompound tag = new NBTTagCompound();
@@ -673,21 +667,21 @@ public class MEEnergyAENetworkFixture {
         frame.add(invalid, 0);
         frame.cache.onUpdateTick();
         assertFalse(invalid.isActive());
-        assertEquals(0, frame.cache.activeCount(Role.DYNAMO, 5, 0));
+        assertEquals(0, frame.cache.activeCount(Role.DYNAMO, 0));
     }
 
     public void nativeHostOnlyChannelEventsReachTheCache() throws Exception {
         final IMEEnergyEndpoint source = nativeHost(Role.DYNAMO, 0);
         forceNativeActive(source);
         final MEEnergyGridCache cache = cache(source);
-        final long epoch = cache.epoch(5);
+        final long epoch = cache.epoch();
         advance(19);
         final GridNode node = (GridNode) source.getActionableNode();
         field(GridNode.class, "lastUsedChannels").setInt(node, 0);
         field(GridNode.class, "usedChannels").setInt(node, 0);
         node.getGrid()
             .postEventTo(node, new MENetworkChannelsChanged());
-        assertFalse(cache.isEpochValid(5, epoch));
+        assertFalse(cache.isEpochValid(epoch));
         assertFalse(source.isActive());
         assertEquals(
             source.spec()
@@ -703,7 +697,7 @@ public class MEEnergyAENetworkFixture {
                 .rateBudget()
                 .tokens(MEEnergyTickClock.now()));
         cache.onUpdateTick();
-        assertEquals(0, cache.activeCount(Role.DYNAMO, 5, 0));
+        assertEquals(0, cache.activeCount(Role.DYNAMO, 0));
     }
 
     public void serverStopClearsIndexesAndTransientReferences() throws Exception {
@@ -714,13 +708,13 @@ public class MEEnergyAENetworkFixture {
         source.machine()
             .setEUVar(54321);
         credit(source, 13);
-        final long epoch = frame.cache.epoch(5);
+        final long epoch = frame.cache.epoch();
         advance(20);
         MEEnergyNetwork.stopServer();
         assertEquals(0, MEEnergyTickClock.now());
         assertEquals(0, frame.cache.memberCount());
-        assertFalse(frame.cache.isEpochValid(5, epoch));
-        assertNull(frame.cache.first(Role.DYNAMO, 5, 0));
+        assertFalse(frame.cache.isEpochValid(epoch));
+        assertNull(frame.cache.first(Role.DYNAMO, 0));
         assertNull(source.getActionableNode());
         assertEquals(
             0,
@@ -968,15 +962,15 @@ public class MEEnergyAENetworkFixture {
         for (final IMEEnergyEndpoint host : hosts) assertFalse(host.isActive());
         assertFalse(ninth.isActive());
         assertEquals(9, cache(first).memberCount());
-        assertEquals(0, cache(first).activeCount(Role.DYNAMO, 5, 0));
-        assertEquals(0, cache(first).activeCount(Role.ENERGY, 5, 0));
+        assertEquals(0, cache(first).activeCount(Role.DYNAMO, 0));
+        assertEquals(0, cache(first).activeCount(Role.ENERGY, 0));
         ninth.machine()
             .onUnload();
         nativeTicks(first, 45);
         for (final IMEEnergyEndpoint host : hosts) assertTrue(host.isActive());
         assertEquals(8, cache(first).memberCount());
-        assertEquals(4, cache(first).activeCount(Role.DYNAMO, 5, 0));
-        assertEquals(4, cache(first).activeCount(Role.ENERGY, 5, 0));
+        assertEquals(4, cache(first).activeCount(Role.DYNAMO, 0));
+        assertEquals(4, cache(first).activeCount(Role.ENERGY, 0));
     }
 
     public void nativeSplitAndJoinPreserveEndpointStockAndCredit() throws Exception {
@@ -998,9 +992,9 @@ public class MEEnergyAENetworkFixture {
         credit(source, 13);
         nativeTicks(source, 45);
         final MEEnergyGridCache before = cache(source);
-        final long epoch = before.epoch(5);
+        final long epoch = before.epoch();
         connection.destroy();
-        assertFalse(before.isEpochValid(5, epoch));
+        assertFalse(before.isEpochValid(epoch));
         assertTrue(
             source.getActionableNode()
                 .getGrid()
@@ -1132,11 +1126,11 @@ public class MEEnergyAENetworkFixture {
             .setEUVar(4000);
         final Grid grid = (Grid) source.getActionableNode()
             .getGrid();
-        long epoch = cache.epoch(5);
+        long epoch = cache.epoch();
         advance(10);
         field(PathGridCache.class, "booting").setBoolean(grid.getCache(IPathingGrid.class), true);
         grid.postEvent(new MENetworkBootingStatusChange(true));
-        assertFalse(cache.isEpochValid(5, epoch));
+        assertFalse(cache.isEpochValid(epoch));
         assertFalse(source.isActive());
         advance(1000);
         assertEquals(
@@ -1149,11 +1143,11 @@ public class MEEnergyAENetworkFixture {
         grid.postEvent(new MENetworkBootingStatusChange(false));
         cache.onUpdateTick();
         assertTrue(source.isActive());
-        epoch = cache.epoch(5);
+        epoch = cache.epoch();
         advance(1);
         field(EnergyGridCache.class, "publicHasPower").setBoolean(grid.getCache(IEnergyGrid.class), false);
         grid.postEvent(new MENetworkPowerStatusChange());
-        assertFalse(cache.isEpochValid(5, epoch));
+        assertFalse(cache.isEpochValid(epoch));
         assertFalse(source.isActive());
         advance(1000);
         assertEquals(

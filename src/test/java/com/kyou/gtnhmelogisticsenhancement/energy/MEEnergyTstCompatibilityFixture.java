@@ -247,18 +247,18 @@ public class MEEnergyTstCompatibilityFixture extends MEEnergyMachineCompatibilit
             frame.cache.transfers()
                 .commit(
                     frame.cache,
-                    frame.cache.epoch(5),
-                    frame.cache.first(Role.DYNAMO, 5, 0),
-                    frame.cache.first(Role.ENERGY, 5, 0),
+                    frame.cache.epoch(),
+                    frame.cache.first(Role.DYNAMO, 0),
+                    frame.cache.first(Role.ENERGY, 0),
                     19,
                     MEEnergyTickClock.now()));
         advance(1);
         final long net = frame.cache.transfers()
             .commit(
                 frame.cache,
-                frame.cache.epoch(5),
-                frame.cache.first(Role.DYNAMO, 5, 0),
-                frame.cache.first(Role.ENERGY, 5, 0),
+                frame.cache.epoch(),
+                frame.cache.first(Role.DYNAMO, 0),
+                frame.cache.first(Role.ENERGY, 0),
                 Long.MAX_VALUE,
                 MEEnergyTickClock.now());
         assertTrue(

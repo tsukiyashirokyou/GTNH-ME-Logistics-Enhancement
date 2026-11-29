@@ -14,6 +14,34 @@ import com.kyou.gtnhmelogisticsenhancement.energy.MEEnergyEpochPlan.Target;
 public class MEEnergyEpochPlanTest {
 
     @Test
+    public void unifiedServiceWindowKeepsItsScheduledDeadlineAcrossReplans() {
+        final MEEnergyEpochPlan plan = new MEEnergyEpochPlan();
+        plan.begin(0, 10, 10, 9);
+        plan.addSource(0, 100);
+        plan.addTarget(new Target(1), 0, 10);
+        plan.plan();
+        assertEquals(19, plan.deadlineTick());
+        assertTrue(plan.canRecord(0, 0, 0, 10, 19));
+        assertFalse(plan.canRecord(0, 0, 0, 10, 20));
+        plan.begin(0, 18, 10, 9);
+        assertEquals(19, plan.deadlineTick());
+        assertThrows(IllegalArgumentException.class, () -> plan.begin(0, 18, 10, 8));
+        assertThrows(IllegalArgumentException.class, () -> plan.begin(0, 20, 10, 9));
+        plan.begin(1, 20, 10, 9);
+        assertEquals(29, plan.deadlineTick());
+    }
+
+    @Test
+    public void serviceSlackCannotExtendIntoTheNextScheduledPeriod() {
+        final MEEnergyEpochPlan plan = new MEEnergyEpochPlan();
+        assertThrows(IllegalArgumentException.class, () -> plan.begin(0, 0, 10, 2));
+        assertThrows(IllegalArgumentException.class, () -> plan.begin(0, 0, 10, 10));
+        assertThrows(IllegalArgumentException.class, () -> plan.begin(0, Long.MAX_VALUE - 8, 10, 9));
+        plan.begin(0, 0, 1, 3);
+        assertEquals(3, plan.deadlineTick());
+    }
+
+    @Test
     public void bonusReservationReachesCapacityWithoutSpendingCreditBeforeCommit() {
         final MEEnergyEpochPlan plan = new MEEnergyEpochPlan();
         final Target target = new Target(1);

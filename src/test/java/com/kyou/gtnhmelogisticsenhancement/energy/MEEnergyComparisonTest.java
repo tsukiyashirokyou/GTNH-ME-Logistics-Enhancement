@@ -31,6 +31,7 @@ public class MEEnergyComparisonTest {
         final String configuredOutput = System.getenv("ME_ENERGY_AB_OUTPUT");
         final String configuredBaseline = System.getenv("ME_ENERGY_AB_BASELINE");
         final boolean colorIsolation = "1".equals(System.getenv("ME_ENERGY_AB_COLOR_ISOLATION"));
+        final boolean tierUnification = "1".equals(System.getenv("ME_ENERGY_AB_TIER_UNIFICATION"));
         final Path folder = Paths.get(configuredOutput == null ? "build/energy-optimization" : configuredOutput);
         final File baselineFile = (configuredBaseline == null ? Paths.get("build/energy-optimization", BASELINE)
             : Paths.get(configuredBaseline)).toFile()
@@ -53,14 +54,18 @@ public class MEEnergyComparisonTest {
             assertFalse(
                 "Current classes must not resolve to the preserved baseline",
                 baselineFile.equals(current.implementationFile()));
-            assertEquals("Baseline polling version", colorIsolation, baseline.hasDemandWake());
+            assertEquals("Baseline polling version", colorIsolation || tierUnification, baseline.hasDemandWake());
             assertTrue("Current path must include dormant-target polling", current.hasDemandWake());
-            assertTrue("Baseline must use default-color wildcard matching", baseline.defaultIsWildcard());
+            assertEquals("Baseline color matching", !tierUnification, baseline.defaultIsWildcard());
+            if (tierUnification) {
+                assertFalse("Preserved baseline must segregate tiers", baseline.hasUnifiedGrid());
+                assertTrue("Current grid must share tiers", current.hasUnifiedGrid());
+            }
             assertFalse("Current default color must be isolated", current.defaultIsWildcard());
             output.println(
                 "implementation,scenario,trial,order,warmup_ticks,timed_ticks,mean_ns,p95_ns,total_ns,allocated_bytes,missed_requests,warmup_missed,reads,writes,attempts,commits,active_queries,grid_queries,local_probes,max_work");
             for (int trial = 0; trial < 3; trial++) {
-                final String[] scenarios = colorIsolation
+                final String[] scenarios = colorIsolation || tierUnification
                     ? new String[] { "active100", "active125", "colors", "tiers_colors", "full_idle" }
                     : new String[] { "active100", "active125", "tiers_colors", "full_idle" };
                 for (final String scenario : scenarios) {
@@ -137,6 +142,11 @@ public class MEEnergyComparisonTest {
 
         boolean hasDemandWake() throws Exception {
             return (Boolean) this.fixture.getMethod("hasDemandWake")
+                .invoke(null);
+        }
+
+        boolean hasUnifiedGrid() throws Exception {
+            return (Boolean) this.fixture.getMethod("hasUnifiedGrid")
                 .invoke(null);
         }
 

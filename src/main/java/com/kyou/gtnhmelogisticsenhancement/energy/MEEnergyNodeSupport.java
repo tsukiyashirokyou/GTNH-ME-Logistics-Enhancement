@@ -158,17 +158,13 @@ public final class MEEnergyNodeSupport {
     /** View-only diagnostics; no inventory query or Grid traversal. */
     public long groupServiceAge() {
         if (this.member == null) return -1;
-        final MEEnergyGroupState group = this.member.cache.group(
-            this.host.spec()
-                .tier());
+        final MEEnergyGroupState group = this.member.cache.group();
         return group == null || group.lastServiceTick() < 0 ? -1 : MEEnergyTickClock.now() - group.lastServiceTick();
     }
 
     public long expiredRounds() {
         if (this.member == null) return 0;
-        final MEEnergyGroupState group = this.member.cache.group(
-            this.host.spec()
-                .tier());
+        final MEEnergyGroupState group = this.member.cache.group();
         return group == null ? 0 : group.expirations();
     }
 

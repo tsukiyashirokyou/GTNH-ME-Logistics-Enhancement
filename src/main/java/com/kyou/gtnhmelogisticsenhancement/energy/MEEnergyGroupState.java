@@ -5,14 +5,13 @@ import java.util.Arrays;
 import com.kyou.gtnhmelogisticsenhancement.energy.MEEnergyGridCache.Member;
 import com.kyou.gtnhmelogisticsenhancement.energy.MEEnergySpec.Role;
 
-/** Reused per-tier snapshot/solve/execute state. One step has bounded work, no source x target search. */
+/** Reused Grid-wide snapshot/solve/execute state with isolated color pools and bounded steps. */
 final class MEEnergyGroupState {
 
     private static final int COLORS = MEEnergyGroupPlanner.COLOR_COUNT;
     private static final int CLEANUP_BATCH = 16;
     private static final int IDLE = 0, SNAPSHOT = 1, SOLVE = 2, EXECUTE = 3, CLEANUP = 4;
     private final MEEnergyGridCache cache;
-    private final int tier;
     private final MEEnergyEpochPlan plan = new MEEnergyEpochPlan();
     private final Member[] resume = new Member[2 * COLORS];
     private final int[] heads = new int[COLORS];
@@ -34,15 +33,14 @@ final class MEEnergyGroupState {
     private long emptySupplyRounds, emptyDemandRounds, unrouteableTargets;
     private boolean wide;
 
-    MEEnergyGroupState(final MEEnergyGridCache cache, final int tier) {
+    MEEnergyGroupState(final MEEnergyGridCache cache) {
         this.cache = cache;
-        this.tier = tier;
     }
 
     boolean step(final long now) {
         final int period = this.cache.servicePeriod();
         if (this.state != IDLE && this.state != CLEANUP
-            && (!this.cache.isEpochValid(this.tier, this.membershipEpoch) || now > this.plan.deadlineTick())) {
+            && (!this.cache.isEpochValid(this.membershipEpoch) || now > this.plan.deadlineTick())) {
             if (now > this.plan.deadlineTick()) this.expirations++;
             this.cancellations++;
             cancel();
@@ -53,24 +51,25 @@ final class MEEnergyGroupState {
             return true;
         }
         if (this.state == IDLE) {
-            if (this.cache.refreshPending(this.tier)) return false;
+            if (this.cache.refreshPending()) return false;
             if (this.due < 0) {
-                final int stride = period == 10 ? 3 : 2;
-                final int phase = (this.cache.phaseOffset() + (this.tier - MEEnergySpec.MIN_TIER) * stride) % period;
+                final int phase = this.cache.phaseOffset();
                 this.due = now + (phase - now % period + period) % period;
             }
             if (now < this.due) return false;
             // Never wall-clock catch up or replay missed epochs after a delayed game tick.
             final long scheduled = this.due + ((now - this.due) / period) * period;
             this.due = Math.addExact(scheduled, period);
-            if (!this.cache.hasBothRoles(this.tier) || !this.cache.hasDemand(this.tier)) return false;
-            if (now - scheduled > MEEnergyEpochPlan.DEADLINE_SLACK) {
+            if (!this.cache.hasBothRoles() || !this.cache.hasDemand()) return false;
+            if (now - scheduled > this.cache.serviceSlack()) {
                 this.expirations++;
                 return false;
             }
-            this.membershipEpoch = this.cache.epoch(this.tier);
+            this.membershipEpoch = this.cache.epoch();
             // Waiting for the shared budget cannot extend a scheduled epoch's original deadline.
-            this.plan.begin(++this.generation, scheduled, period);
+            // The unified snapshot can contain all voltage ratings. Let it use the service period,
+            // rather than repeatedly expiring at the old per-tier deadline before any EU is paid.
+            this.plan.begin(++this.generation, scheduled, period, this.cache.serviceSlack());
             Arrays.fill(this.heads, -1);
             Arrays.fill(this.tails, -1);
             Arrays.fill(this.sourceCounts, 0);
@@ -100,9 +99,9 @@ final class MEEnergyGroupState {
                     && saved.endpoint()
                         .businessColor() == color ? saved : first(role, color);
                 this.scanNext = this.scanStart;
-                this.scanTail = role == Role.ENERGY ? this.cache.lastDemand(this.tier, color) : null;
-                this.scanRemaining = role == Role.DYNAMO ? this.cache.activeCount(role, this.tier, color)
-                    : this.cache.demandCount(this.tier, color);
+                this.scanTail = role == Role.ENERGY ? this.cache.lastDemand(color) : null;
+                this.scanRemaining = role == Role.DYNAMO ? this.cache.activeCount(role, color)
+                    : this.cache.demandCount(color);
                 this.scanning = true;
             }
             if (this.scanNext == null || this.scanRemaining == 0) {
@@ -166,8 +165,7 @@ final class MEEnergyGroupState {
     }
 
     private Member first(final Role role, final int color) {
-        return role == Role.DYNAMO ? this.cache.first(role, this.tier, color)
-            : this.cache.firstDemand(this.tier, color);
+        return role == Role.DYNAMO ? this.cache.first(role, color) : this.cache.firstDemand(color);
     }
 
     private void addSource(final Member member, final int color, final long net) {

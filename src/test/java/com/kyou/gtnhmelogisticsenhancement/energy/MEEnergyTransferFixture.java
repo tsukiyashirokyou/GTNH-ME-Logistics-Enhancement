@@ -33,26 +33,22 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
         final Member from, to;
 
         Pair(final int tier, final int sourceA, final int targetA) throws Exception {
-            this.source = hatch(Role.DYNAMO, tier, sourceA);
-            this.target = hatch(Role.ENERGY, tier, targetA);
+            this(tier, sourceA, tier, targetA);
+        }
+
+        Pair(final int sourceTier, final int sourceA, final int targetTier, final int targetA) throws Exception {
+            this.source = hatch(Role.DYNAMO, sourceTier, sourceA);
+            this.target = hatch(Role.ENERGY, targetTier, targetA);
             this.sourceNode = this.frame.add(this.source, 0);
             this.targetNode = this.frame.add(this.target, 0);
             this.frame.cache.onUpdateTick();
-            this.from = this.frame.cache.first(Role.DYNAMO, tier, 0);
-            this.to = this.frame.cache.first(Role.ENERGY, tier, 0);
+            this.from = this.frame.cache.first(Role.DYNAMO, 0);
+            this.to = this.frame.cache.first(Role.ENERGY, 0);
         }
 
         long commit(final long limit) {
             return this.frame.cache.transfers()
-                .commit(
-                    this.frame.cache,
-                    this.frame.cache.epoch(
-                        this.source.spec()
-                            .tier()),
-                    this.from,
-                    this.to,
-                    limit,
-                    MEEnergyTickClock.now());
+                .commit(this.frame.cache, this.frame.cache.epoch(), this.from, this.to, limit, MEEnergyTickClock.now());
         }
 
         void charge() {
@@ -62,6 +58,13 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
                         .capacity());
             advance(24);
         }
+    }
+
+    private static Frame frameAtPhase(final int phase) {
+        final Frame result = new Frame();
+        result.cache.shutdown();
+        result.cache = new MEEnergyGridCache(result.grid, 20, phase);
+        return result;
     }
 
     private static void ticks(final Frame frame, final int count) {
@@ -111,6 +114,44 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
             p.source.energyState()
                 .rateBudget()
                 .tokens(MEEnergyTickClock.now()));
+    }
+
+    public void everyTierPairTransfersWithinNativeCapacityAndSourceRate() throws Exception {
+        for (int sourceTier = 5; sourceTier <= 13; sourceTier++) {
+            for (int targetTier = 5; targetTier <= 13; targetTier++) {
+                final Pair p = new Pair(sourceTier, 4, targetTier, 4);
+                p.source.machine()
+                    .setEUVar(
+                        p.source.spec()
+                            .capacity());
+                advance(1);
+                final long grossBudget = p.source.spec()
+                    .power();
+                final long expected = Math.min(
+                    grossBudget * 19 / 20,
+                    p.target.spec()
+                        .capacity());
+                final long received = p.commit(Long.MAX_VALUE);
+                assertEquals("tier " + sourceTier + " -> " + targetTier, expected, received);
+                final long gross = p.source.spec()
+                    .capacity() - p.source.readEU();
+                assertTrue(gross > 0 && gross <= grossBudget);
+                assertEquals(received, p.target.readEU());
+                assertEquals(
+                    grossBudget - gross,
+                    p.source.energyState()
+                        .rateBudget()
+                        .tokens(MEEnergyTickClock.now()));
+                assertEquals(
+                    big(
+                        p.source.energyState()
+                            .lossAccount()
+                            .credit()),
+                    big(gross).multiply(NINETEEN)
+                        .subtract(big(received).multiply(TWENTY)));
+                p.frame.cache.shutdown();
+            }
+        }
     }
 
     public void everyRoundingCreditMatchesIndependentBigIntegerOracle() throws Exception {
@@ -205,10 +246,10 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
         assertEquals(-1, p.target.readEU());
     }
 
-    public void staleColorChannelGridRoleVoltageAndTimeNeverCharge() throws Exception {
+    public void staleColorChannelGridRoleAndTimeNeverCharge() throws Exception {
         final Pair p = new Pair(5, 4, 4);
         p.charge();
-        final long raw = p.source.readEU(), epoch = p.frame.cache.epoch(5);
+        final long raw = p.source.readEU(), epoch = p.frame.cache.epoch();
         p.target.machine()
             .getBaseMetaTileEntity()
             .setColorization((byte) 1);
@@ -235,24 +276,11 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
         assertEquals(
             0,
             p.frame.cache.transfers()
-                .commit(p.frame.cache, p.frame.cache.epoch(5), p.to, p.from, 19, MEEnergyTickClock.now()));
+                .commit(p.frame.cache, p.frame.cache.epoch(), p.to, p.from, 19, MEEnergyTickClock.now()));
         assertEquals(
             0,
             p.frame.cache.transfers()
-                .commit(p.frame.cache, p.frame.cache.epoch(5), p.from, p.to, 19, MEEnergyTickClock.now() + 1));
-        final IMEEnergyEndpoint high = hatch(Role.ENERGY, 6, 4);
-        p.frame.add(high, 0);
-        p.frame.cache.onUpdateTick();
-        assertEquals(
-            0,
-            p.frame.cache.transfers()
-                .commit(
-                    p.frame.cache,
-                    p.frame.cache.epoch(5),
-                    p.from,
-                    p.frame.cache.first(Role.ENERGY, 6, 0),
-                    19,
-                    MEEnergyTickClock.now()));
+                .commit(p.frame.cache, p.frame.cache.epoch(), p.from, p.to, 19, MEEnergyTickClock.now() + 1));
         assertEquals(raw, p.source.readEU());
         assertEquals(0, p.target.readEU());
         assertEquals(
@@ -276,8 +304,8 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
         source.machine()
             .setEUVar(10000);
         advance(24);
-        final Member from = frame.cache.first(Role.DYNAMO, 5, 0), to = frame.cache.first(Role.ENERGY, 5, 0);
-        final long epoch = frame.cache.epoch(5);
+        final Member from = frame.cache.first(Role.DYNAMO, 0), to = frame.cache.first(Role.ENERGY, 0);
+        final long epoch = frame.cache.epoch();
         base.callback = () -> {
             assertEquals(
                 0,
@@ -328,7 +356,7 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
         assertEquals(
             0,
             p.frame.cache.transfers()
-                .commit(p.frame.cache, p.frame.cache.epoch(5), p.from, toSecond, 19, MEEnergyTickClock.now()));
+                .commit(p.frame.cache, p.frame.cache.epoch(), p.from, toSecond, 19, MEEnergyTickClock.now()));
         assertEquals(
             p.source.spec()
                 .nativeReserve() + 1,
@@ -373,9 +401,9 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
             frame.cache.transfers()
                 .commit(
                     frame.cache,
-                    frame.cache.epoch(5),
-                    frame.cache.first(Role.DYNAMO, 5, 0),
-                    frame.cache.first(Role.ENERGY, 5, 2),
+                    frame.cache.epoch(),
+                    frame.cache.first(Role.DYNAMO, 0),
+                    frame.cache.first(Role.ENERGY, 2),
                     10,
                     MEEnergyTickClock.now()));
         assertEquals(
@@ -383,9 +411,9 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
             frame.cache.transfers()
                 .commit(
                     frame.cache,
-                    frame.cache.epoch(5),
-                    frame.cache.first(Role.DYNAMO, 5, 1),
-                    frame.cache.first(Role.ENERGY, 5, 0),
+                    frame.cache.epoch(),
+                    frame.cache.first(Role.DYNAMO, 1),
+                    frame.cache.first(Role.ENERGY, 0),
                     10,
                     MEEnergyTickClock.now()));
         assertEquals(
@@ -441,14 +469,16 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
                 .commits());
     }
 
-    public void mixedAmperagesPoolOnlyWithinMatchingVoltageAndColor() throws Exception {
+    public void mixedTiersAndAmperagesPoolOnlyWithinMatchingColor() throws Exception {
         final Frame frame = new Frame();
-        final IMEEnergyEndpoint low = hatch(Role.DYNAMO, 5, 4), high = hatch(Role.DYNAMO, 5, 16);
-        final IMEEnergyEndpoint target = hatch(Role.ENERGY, 5, 16), different = hatch(Role.ENERGY, 6, 4);
+        final IMEEnergyEndpoint low = hatch(Role.DYNAMO, 5, 4), high = hatch(Role.DYNAMO, 6, 16);
+        final IMEEnergyEndpoint target = hatch(Role.ENERGY, 5, 16), different = hatch(Role.ENERGY, 6, 4),
+            blocked = hatch(Role.ENERGY, 7, 4);
         frame.add(low, 1);
         frame.add(high, 1);
         frame.add(target, 1);
         frame.add(different, 1);
+        frame.add(blocked, 2);
         frame.cache.onUpdateTick();
         low.machine()
             .setEUVar(
@@ -462,8 +492,9 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
         assertTrue(
             target.readEU() > low.spec()
                 .capacity());
-        assertEquals(0, different.readEU());
-        final long net = target.readEU();
+        assertTrue(different.readEU() > 0);
+        assertEquals(0, blocked.readEU());
+        final long net = target.readEU() + different.readEU();
         final long debit = low.spec()
             .capacity() - low.readEU()
             + high.spec()
@@ -504,7 +535,7 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
         assertTrue(frame.cache.maxTickWork() <= MEEnergyGridCache.WORK_PER_TICK);
         assertEquals(
             0,
-            frame.cache.group(5)
+            frame.cache.group()
                 .expirations());
         assertTrue(
             frame.cache.transfers()
@@ -524,7 +555,7 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
         final IMEEnergyEndpoint source = hatch(Role.DYNAMO, 5, 256);
         frame.add(source, 0);
         final List<IMEEnergyEndpoint> targets = new ArrayList<>();
-        for (int index = 0; index < 1200; index++) {
+        for (int index = 0; index < 6000; index++) {
             final IMEEnergyEndpoint target = hatch(Role.ENERGY, 5, 4);
             frame.add(target, 0);
             targets.add(target);
@@ -534,9 +565,9 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
                 source.spec()
                     .capacity());
         frame.cache.onUpdateTick();
-        ticks(frame, 44); // Initial registration now refreshes in bounded batches before two overload rounds.
+        ticks(frame, 124); // Bounded registration, then two plans too large even for a full service period.
         assertTrue(
-            frame.cache.group(5)
+            frame.cache.group()
                 .expirations() >= 2);
         assertEquals(
             source.spec()
@@ -549,14 +580,23 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
                 .lossAccount()
                 .credit());
         assertTrue(frame.cache.maxTickWork() <= 512);
-        final long rounds = frame.cache.group(5)
+        final long rounds = frame.cache.group()
             .rounds();
         advance(10000);
         frame.cache.onUpdateTick();
         assertEquals(
-            rounds,
-            frame.cache.group(5)
+            "A delayed update starts one current round, without replaying skipped periods",
+            rounds + 1,
+            frame.cache.group()
                 .rounds());
+        assertEquals(
+            0,
+            frame.cache.transfers()
+                .commits());
+        assertEquals(
+            source.spec()
+                .capacity(),
+            source.readEU());
     }
 
     public void invalidationBetweenSlicesCancelsUncommittedWork() throws Exception {
@@ -581,12 +621,12 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
             frame.cache.transfers()
                 .commits());
         assertTrue(
-            frame.cache.group(5)
+            frame.cache.group()
                 .cancellations() > 0);
     }
 
     public void unfinishedExecutionAndFullTargetsDoNotReplayOrBurnCredit() throws Exception {
-        final Frame frame = new Frame();
+        final Frame frame = frameAtPhase(16);
         final IMEEnergyEndpoint source = hatch(Role.DYNAMO, 13, 16777216);
         frame.add(source, 0);
         final List<IMEEnergyEndpoint> targets = new ArrayList<>();
@@ -600,7 +640,7 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
             .setEUVar(
                 source.spec()
                     .capacity());
-        ticks(frame, 16); // Tier 13 phase: 131 collection + 260 planning leaves part of execution for tick 17.
+        ticks(frame, 16); // Fixed phase 16: 131 collection + 260 planning leaves part of execution for tick 17.
         final long paid = source.spec()
             .capacity() - source.readEU();
         assertTrue(paid > 0);
@@ -618,7 +658,7 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
             source.spec()
                 .capacity() - source.readEU());
         assertTrue(
-            frame.cache.group(13)
+            frame.cache.group()
                 .cancellations() > 0);
         final long commits = frame.cache.transfers()
             .commits();
@@ -661,7 +701,7 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
     }
 
     public void targetFilledAfterSnapshotReleasesQuotaWithoutPayingAgain() throws Exception {
-        final Frame frame = new Frame();
+        final Frame frame = frameAtPhase(16);
         final IMEEnergyEndpoint source = hatch(Role.DYNAMO, 13, 16777216);
         frame.add(source, 0);
         final List<IMEEnergyEndpoint> targets = new ArrayList<>();
@@ -687,7 +727,7 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
             129,
             frame.cache.transfers()
                 .commits());
-        Member lastMember = frame.cache.first(Role.ENERGY, 13, 0);
+        Member lastMember = frame.cache.first(Role.ENERGY, 0);
         while (lastMember.endpoint() != last) lastMember = lastMember.next();
         assertEquals(
             last.spec()
@@ -712,7 +752,7 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
     }
 
     public void externalSourceDrainAfterSnapshotUsesCurrentStockAndRemainingSources() throws Exception {
-        final Frame frame = new Frame();
+        final Frame frame = frameAtPhase(16);
         final IMEEnergyEndpoint source = hatch(Role.DYNAMO, 13, 16777216), backup = hatch(Role.DYNAMO, 13, 4);
         frame.add(source, 0);
         frame.add(backup, 0);
@@ -770,7 +810,7 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
     }
 
     public void migrationAfterPartialExecutionNeverReplaysOldGridWork() throws Exception {
-        final Frame first = new Frame(), second = new Frame();
+        final Frame first = frameAtPhase(16), second = new Frame();
         final IMEEnergyEndpoint source = hatch(Role.DYNAMO, 13, 16777216);
         final FakeNode sourceNode = first.add(source, 0);
         final List<IMEEnergyEndpoint> targets = new ArrayList<>();
@@ -876,27 +916,27 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
             Math.abs(largeTotal - 4 * smallTotal) <= large.spec()
                 .power() * 40);
         assertTrue(
-            frame.cache.group(5)
+            frame.cache.group()
                 .maxServiceGap() > 20); // Scarcity is not a guarantee of continuous service.
     }
 
     public void lateServiceCannotExtendScheduledDeadline() throws Exception {
-        final Frame frame = new Frame();
+        final Frame frame = frameAtPhase(16);
         final IMEEnergyEndpoint source = hatch(Role.DYNAMO, 13, 16777216);
         frame.add(source, 0);
         for (int index = 0; index < 400; index++) frame.add(hatch(Role.ENERGY, 13, 4), 0);
         frame.cache.onUpdateTick();
-        ticks(frame, 3); // Finish bounded indexing while still before the phase-16 deadline scenario.
+        ticks(frame, 3); // Finish bounded indexing before the first scheduled phase.
         source.machine()
             .setEUVar(
                 source.spec()
                     .capacity());
-        advance(15);
-        frame.cache.onUpdateTick(); // Scheduled at 16: deadline remains 19, not 21.
+        advance(31);
+        frame.cache.onUpdateTick(); // Scheduled at 16: deadline remains 35 despite starting at 34.
         ticks(frame, 2);
         assertEquals(
             1,
-            frame.cache.group(13)
+            frame.cache.group()
                 .expirations());
         assertEquals(
             0,
@@ -908,7 +948,7 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
             source.readEU());
     }
 
-    public void multipleVoltageGroupsShareOneCacheBudgetAndRemainIsolated() throws Exception {
+    public void allTiersShareOneCacheBudgetAndConserveAcrossSources() throws Exception {
         final Frame frame = new Frame();
         final IMEEnergyEndpoint[] sources = new IMEEnergyEndpoint[9];
         final IMEEnergyEndpoint[][] targets = new IMEEnergyEndpoint[9][180];
@@ -922,7 +962,11 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
             }
         }
         frame.cache.onUpdateTick();
-        for (int tick = 0; tick < 40; tick++) {
+        // Cold caches share scarce supply across all native power ratings. Deficit scheduling
+        // promises eventual precharge, not every tier's startup within two service periods.
+        // Let the lower-rating caches fill before testing service for every tier.
+        final int serviceTicks = 200;
+        for (int tick = 0; tick < serviceTicks; tick++) {
             for (final IMEEnergyEndpoint source : sources) source.machine()
                 .setEUVar(
                     source.spec()
@@ -931,26 +975,79 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
             for (int group = 0; group < 9; group++) debited[group] += sources[group].spec()
                 .capacity() - sources[group].readEU();
         }
+        BigInteger net = BigInteger.ZERO, gross = BigInteger.ZERO, credit = BigInteger.ZERO;
         for (int group = 0; group < 9; group++) {
-            long net = 0;
-            for (final IMEEnergyEndpoint target : targets[group]) net += target.readEU();
-            assertTrue(net > 0);
-            assertEquals(
+            long tierNet = 0;
+            for (final IMEEnergyEndpoint target : targets[group]) {
+                tierNet += target.readEU();
+                assertTrue(
+                    target.readEU() <= target.spec()
+                        .capacity());
+                net = net.add(big(target.readEU()));
+            }
+            assertTrue("Every tier receives some scarce supply", tierNet > 0);
+            gross = gross.add(big(debited[group]));
+            credit = credit.add(
                 big(
                     sources[group].energyState()
                         .lossAccount()
-                        .credit()),
-                big(debited[group]).multiply(NINETEEN)
-                    .subtract(big(net).multiply(TWENTY)));
+                        .credit()));
         }
+        assertEquals(
+            credit,
+            gross.multiply(NINETEEN)
+                .subtract(net.multiply(TWENTY)));
         assertTrue(frame.cache.maxTickWork() > 0 && frame.cache.maxTickWork() <= 512);
         assertTrue(
             frame.cache.transfers()
-                .reads() < 1629 * 10);
+                .reads() < 1629 * 2 * (serviceTicks / 20 + 1));
+    }
+
+    public void allTiersReceiveScheduledServiceFromOneHighTierSource() throws Exception {
+        final Frame frame = new Frame();
+        final IMEEnergyEndpoint source = hatch(Role.DYNAMO, 13, 16777216);
+        frame.add(source, 0);
+        final IMEEnergyEndpoint[] targets = new IMEEnergyEndpoint[9];
+        for (int index = 0; index < targets.length; index++) {
+            targets[index] = hatch(Role.ENERGY, 5 + index, 4);
+            frame.add(targets[index], 0);
+        }
+        final IMEEnergyEndpoint blocked = hatch(Role.ENERGY, 5, 4);
+        frame.add(blocked, 1);
+        frame.cache.onUpdateTick();
+        source.machine()
+            .setEUVar(
+                source.spec()
+                    .capacity());
+        ticks(frame, 40);
+        BigInteger net = BigInteger.ZERO;
+        for (final IMEEnergyEndpoint target : targets) {
+            assertEquals(
+                "Scheduled service must reach every native voltage rating",
+                target.spec()
+                    .capacity(),
+                target.readEU());
+            net = net.add(big(target.readEU()));
+        }
+        assertEquals(0, blocked.readEU());
+        assertEquals(
+            big(
+                source.energyState()
+                    .lossAccount()
+                    .credit()),
+            big(
+                source.spec()
+                    .capacity() - source.readEU()).multiply(NINETEEN)
+                        .subtract(net.multiply(TWENTY)));
+        assertTrue(frame.cache.maxTickWork() <= MEEnergyGridCache.WORK_PER_TICK);
+        assertEquals(
+            0,
+            frame.cache.group()
+                .expirations());
     }
 
     public void wideSnapshotsCommitLongFragmentsWithoutAggregateOverflow() throws Exception {
-        final Frame frame = new Frame();
+        final Frame frame = frameAtPhase(16);
         final List<IMEEnergyEndpoint> sources = new ArrayList<>(), targets = new ArrayList<>();
         BigInteger initial = BigInteger.ZERO;
         for (int index = 0; index < 50; index++) {
@@ -970,7 +1067,7 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
         advance(36);
         frame.cache.onUpdateTick();
         assertTrue(
-            frame.cache.group(13)
+            frame.cache.group()
                 .wide());
         BigInteger debit = initial, net = BigInteger.ZERO, credit = BigInteger.ZERO;
         for (final IMEEnergyEndpoint source : sources) {
@@ -1135,9 +1232,9 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
                 first.cache.transfers()
                     .commit(
                         first.cache,
-                        first.cache.epoch(5),
-                        first.cache.first(Role.DYNAMO, 5, 0),
-                        first.cache.first(Role.ENERGY, 5, 0),
+                        first.cache.epoch(),
+                        first.cache.first(Role.DYNAMO, 0),
+                        first.cache.first(Role.ENERGY, 0),
                         1,
                         MEEnergyTickClock.now()));
             final NBTTagCompound saved = new NBTTagCompound();
@@ -1172,9 +1269,9 @@ public class MEEnergyTransferFixture extends MEEnergyAENetworkFixture {
                 second.cache.transfers()
                     .commit(
                         second.cache,
-                        second.cache.epoch(5),
-                        second.cache.first(Role.DYNAMO, 5, 0),
-                        second.cache.first(Role.ENERGY, 5, 0),
+                        second.cache.epoch(),
+                        second.cache.first(Role.DYNAMO, 0),
+                        second.cache.first(Role.ENERGY, 0),
                         1,
                         MEEnergyTickClock.now()));
             assertEquals(99997, restored.readEU());

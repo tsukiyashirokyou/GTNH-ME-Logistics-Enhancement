@@ -17,11 +17,9 @@ import appeng.api.networking.pathing.IPathingGrid;
 /** Event-driven main-thread membership and bounded periodic EU service. No full Grid traversal. */
 public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudget.ActiveClock {
 
-    private static final int TIERS = MEEnergySpec.MAX_TIER - MEEnergySpec.MIN_TIER + 1;
     public static final int WORK_PER_TICK = 512;
     public static final int SERVICE_PERIOD = 10;
     static final int REFRESH_WORK_PER_TICK = 128;
-    private static final int GROUP_QUANTUM = 32;
     private final int servicePeriod;
     private final int phaseOffset;
     private final IGrid grid;
@@ -29,11 +27,10 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
     private final Map<IMEEnergyEndpoint, Member> byHost = new IdentityHashMap<>(4);
     private Bucket[] buckets;
     private Bucket[] demandBuckets;
-    private final long[] epochs = new long[TIERS];
-    private final int[] activeByRole = new int[2 * TIERS];
-    private final int[] demandByTier = new int[TIERS];
-    private final int[] dirtyByTier = new int[TIERS];
-    private final MEEnergyGroupState[] groups = new MEEnergyGroupState[TIERS];
+    private long epoch;
+    private final int[] activeByRole = new int[2];
+    private int demandCount;
+    private MEEnergyGroupState group;
     private final MEEnergyTransfer transfers = new MEEnergyTransfer();
     private Member members;
     private Member dirtyHead;
@@ -42,7 +39,6 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
     private boolean closed;
     private long refreshes;
     private long lastScheduleTick = -1;
-    private int nextGroup;
     private boolean updating;
     private long maxTickWork;
     private int tickWork;
@@ -107,7 +103,7 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
         member.allNext = this.members;
         if (this.members != null) this.members.allPrevious = member;
         this.members = member;
-        invalidate(member);
+        invalidateAll();
         enqueue(member);
     }
 
@@ -119,7 +115,7 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
 
     void detach(final Member member) {
         if (this.byNode.get(member.node) != member) return;
-        invalidate(member);
+        invalidateAll();
         unlinkBucket(member);
         if (member.dormant) {
             member.dormant = false;
@@ -128,10 +124,7 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
         dequeue(member);
         this.byNode.remove(member.node);
         this.byHost.remove(member.endpoint);
-        final MEEnergyGroupState group = this.groups[tierIndex(
-            member.endpoint.spec()
-                .tier())];
-        if (group != null) group.forget(member);
+        if (this.group != null) this.group.forget(member);
         if (this.sweepCursor == member) this.sweepCursor = member.allNext;
         if (member.allPrevious == null) this.members = member.allNext;
         else member.allPrevious.allNext = member.allNext;
@@ -144,14 +137,14 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
     /** Host-only channel events must explicitly reach this cache; AE postEventTo does not notify caches. */
     void statusChanged(final Member member) {
         if (this.closed || this.byNode.get(member.node) != member) return;
-        invalidate(member);
+        invalidateAll();
         observePermission(member, MEEnergyTickClock.now());
         enqueue(member);
     }
 
     void configurationChanged(final Member member) {
         if (this.closed || this.byNode.get(member.node) != member) return;
-        invalidate(member);
+        invalidateAll();
         enqueue(member);
     }
 
@@ -229,8 +222,6 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
                 final int bucket = active && color >= 0 && color < MEEnergyGroupPlanner.COLOR_COUNT ? bucketId(
                     member.endpoint.spec()
                         .role(),
-                    member.endpoint.spec()
-                        .tier(),
                     color) : -1;
                 if (member.bucketId != bucket) {
                     unlinkBucket(member);
@@ -240,20 +231,7 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
                     .revision();
                 member.indexedNetworkRevision = this.networkRevision;
             }
-            boolean progressed = true;
-            while (work < WORK_PER_TICK && progressed) {
-                progressed = false;
-                for (int offset = 0; offset < TIERS && work < WORK_PER_TICK; offset++) {
-                    final MEEnergyGroupState group = this.groups[(this.nextGroup + offset) % TIERS];
-                    if (group == null) continue;
-                    for (int slice = 0; slice < GROUP_QUANTUM && work < WORK_PER_TICK; slice++) {
-                        if (!group.step(now)) break;
-                        work++;
-                        progressed = true;
-                    }
-                }
-                this.nextGroup = (this.nextGroup + 1) % TIERS;
-            }
+            while (work < WORK_PER_TICK && this.group != null && this.group.step(now)) work++;
             if (this.monitor != null) {
                 if (!this.monitor.live(now)) stopMonitoring();
                 else work += this.monitor.sample(now, WORK_PER_TICK - work);
@@ -323,8 +301,8 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
         this.monitor = null;
     }
 
-    void recordMonitorTransfer(final int tier, final int color, final long gross, final long net, final long now) {
-        if (this.monitor != null) this.monitor.record(tier, color, gross, net, now);
+    void recordMonitorTransfer(final int color, final long gross, final long net, final long now) {
+        if (this.monitor != null) this.monitor.record(color, gross, net, now);
     }
 
     Member firstMonitorMember() {
@@ -332,12 +310,12 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
     }
 
     @Override
-    public long epoch(final int tier) {
-        return this.epochs[tierIndex(tier)];
+    public long epoch() {
+        return this.epoch;
     }
 
-    public boolean isEpochValid(final int tier, final long epoch) {
-        return !this.closed && epoch(tier) == epoch;
+    public boolean isEpochValid(final long epoch) {
+        return !this.closed && this.epoch == epoch;
     }
 
     @Override
@@ -346,15 +324,15 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
     }
 
     @Override
-    public int activeCount(final MEEnergySpec.Role role, final int tier, final int color) {
-        final int id = bucketId(role, tier, color);
+    public int activeCount(final MEEnergySpec.Role role, final int color) {
+        final int id = bucketId(role, color);
         final Bucket bucket = this.buckets == null ? null : this.buckets[id];
         return bucket == null ? 0 : bucket.count;
     }
 
     @Override
-    public Member first(final MEEnergySpec.Role role, final int tier, final int color) {
-        final int id = bucketId(role, tier, color);
+    public Member first(final MEEnergySpec.Role role, final int color) {
+        final int id = bucketId(role, color);
         final Bucket bucket = this.buckets == null ? null : this.buckets[id];
         return bucket == null ? null : bucket.first;
     }
@@ -363,9 +341,8 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
         return this.refreshes;
     }
 
-    boolean hasBothRoles(final int tier) {
-        final int index = tierIndex(tier);
-        return this.activeByRole[index] > 0 && this.activeByRole[TIERS + index] > 0;
+    boolean hasBothRoles() {
+        return this.activeByRole[0] > 0 && this.activeByRole[1] > 0;
     }
 
     public MEEnergyTransfer transfers() {
@@ -380,16 +357,16 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
         return this.servicePeriod;
     }
 
+    int serviceSlack() {
+        return Math.max(MEEnergyEpochPlan.DEADLINE_SLACK, this.servicePeriod - 1);
+    }
+
     int phaseOffset() {
         return this.phaseOffset;
     }
 
     boolean refreshPending() {
         return this.sweepCursor != null || this.dirtyHead != null;
-    }
-
-    boolean refreshPending(final int tier) {
-        return this.sweepCursor != null || this.dirtyByTier[tierIndex(tier)] > 0;
     }
 
     int dormantCount() {
@@ -404,28 +381,27 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
         this.localDemandProbes++;
     }
 
-    boolean hasDemand(final int tier) {
-        return this.demandByTier[tierIndex(tier)] > 0;
+    boolean hasDemand() {
+        return this.demandCount > 0;
     }
 
-    Member firstDemand(final int tier, final int color) {
-        final Bucket bucket = demandBucket(tier, color);
+    Member firstDemand(final int color) {
+        final Bucket bucket = demandBucket(color);
         return bucket == null ? null : bucket.first;
     }
 
-    Member lastDemand(final int tier, final int color) {
-        final Bucket bucket = demandBucket(tier, color);
+    Member lastDemand(final int color) {
+        final Bucket bucket = demandBucket(color);
         return bucket == null ? null : bucket.last;
     }
 
-    int demandCount(final int tier, final int color) {
-        final Bucket bucket = demandBucket(tier, color);
+    int demandCount(final int color) {
+        final Bucket bucket = demandBucket(color);
         return bucket == null ? 0 : bucket.count;
     }
 
-    private Bucket demandBucket(final int tier, final int color) {
-        return this.demandBuckets == null ? null
-            : this.demandBuckets[tierIndex(tier) * MEEnergyGroupPlanner.COLOR_COUNT + color];
+    private Bucket demandBucket(final int color) {
+        return this.demandBuckets == null ? null : this.demandBuckets[color];
     }
 
     void sleepTarget(final Member member) {
@@ -463,12 +439,12 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
         // Keep a recently starved consumer eligible even when its next native draw fails. An idle
         // consumer receives only a finite reserve, then returns to ordinary weighted precharge.
         final long nominalDraw = spec.power() + spec.power() / 4;
-        final long reserve = Math.min(spec.capacity(), nominalDraw * (this.servicePeriod + 7L));
+        final long reserve = Math.min(spec.capacity(), nominalDraw * (this.servicePeriod + serviceSlack() + 4L));
         return Math.min(free, Math.max(drawn, Math.max(0, reserve - stock)));
     }
 
-    MEEnergyGroupState group(final int tier) {
-        return this.groups[tierIndex(tier)];
+    MEEnergyGroupState group() {
+        return this.group;
     }
 
     @Override
@@ -490,29 +466,18 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
         this.closed = true;
         stopMonitoring();
         invalidateAll();
-        for (final MEEnergyGroupState group : this.groups) if (group != null) group.close();
+        if (this.group != null) this.group.close();
         while (this.members != null) detach(this.members);
-    }
-
-    private void invalidate(final Member member) {
-        if (this.monitor != null) this.monitor.invalidate();
-        final int index = tierIndex(
-            member.endpoint.spec()
-                .tier());
-        this.epochs[index] = Math.incrementExact(this.epochs[index]);
     }
 
     private void invalidateAll() {
         if (this.monitor != null) this.monitor.invalidate();
-        for (int index = 0; index < TIERS; index++) this.epochs[index] = Math.incrementExact(this.epochs[index]);
+        this.epoch = Math.incrementExact(this.epoch);
     }
 
     private void enqueue(final Member member) {
         if (member.dirty) return;
         member.dirty = true;
-        this.dirtyByTier[tierIndex(
-            member.endpoint.spec()
-                .tier())]++;
         member.dirtyPrevious = this.dirtyTail;
         if (this.dirtyTail == null) this.dirtyHead = member;
         else this.dirtyTail.dirtyNext = member;
@@ -521,9 +486,6 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
 
     private void dequeue(final Member member) {
         if (!member.dirty) return;
-        this.dirtyByTier[tierIndex(
-            member.endpoint.spec()
-                .tier())]--;
         if (member.dirtyPrevious == null) this.dirtyHead = member.dirtyNext;
         else member.dirtyPrevious.dirtyNext = member.dirtyNext;
         if (member.dirtyNext == null) this.dirtyTail = member.dirtyPrevious;
@@ -533,7 +495,7 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
     }
 
     private void linkBucket(final Member member, final int id) {
-        if (this.buckets == null) this.buckets = new Bucket[2 * TIERS * MEEnergyGroupPlanner.COLOR_COUNT];
+        if (this.buckets == null) this.buckets = new Bucket[2 * MEEnergyGroupPlanner.COLOR_COUNT];
         Bucket bucket = this.buckets[id];
         if (bucket == null) this.buckets[id] = bucket = new Bucket();
         member.bucketId = id;
@@ -545,10 +507,7 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
         this.activeByRole[id / MEEnergyGroupPlanner.COLOR_COUNT]++;
         if (member.endpoint.spec()
             .role() == MEEnergySpec.Role.ENERGY && !member.dormant) linkDemand(member);
-        final int tier = member.endpoint.spec()
-            .tier();
-        if (this.groups[tierIndex(tier)] == null && hasBothRoles(tier))
-            this.groups[tierIndex(tier)] = new MEEnergyGroupState(this, tier);
+        if (this.group == null && hasBothRoles()) this.group = new MEEnergyGroupState(this);
     }
 
     private void unlinkBucket(final Member member) {
@@ -567,11 +526,8 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
 
     private void linkDemand(final Member member) {
         if (member.demandBucketId >= 0) return;
-        if (this.demandBuckets == null) this.demandBuckets = new Bucket[TIERS * MEEnergyGroupPlanner.COLOR_COUNT];
-        final int tier = tierIndex(
-            member.endpoint.spec()
-                .tier());
-        final int id = tier * MEEnergyGroupPlanner.COLOR_COUNT + member.bucketId % MEEnergyGroupPlanner.COLOR_COUNT;
+        if (this.demandBuckets == null) this.demandBuckets = new Bucket[MEEnergyGroupPlanner.COLOR_COUNT];
+        final int id = member.bucketId % MEEnergyGroupPlanner.COLOR_COUNT;
         Bucket bucket = this.demandBuckets[id];
         if (bucket == null) this.demandBuckets[id] = bucket = new Bucket();
         member.demandBucketId = id;
@@ -580,7 +536,7 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
         else bucket.last.demandNext = member;
         bucket.last = member;
         bucket.count++;
-        this.demandByTier[tier]++;
+        this.demandCount++;
     }
 
     private void unlinkDemand(final Member member) {
@@ -591,21 +547,15 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
         if (member.demandNext == null) bucket.last = member.demandPrevious;
         else member.demandNext.demandPrevious = member.demandPrevious;
         bucket.count--;
-        this.demandByTier[member.demandBucketId / MEEnergyGroupPlanner.COLOR_COUNT]--;
+        this.demandCount--;
         member.demandPrevious = member.demandNext = null;
         member.demandBucketId = -1;
     }
 
-    private static int tierIndex(final int tier) {
-        if (tier < MEEnergySpec.MIN_TIER || tier > MEEnergySpec.MAX_TIER)
-            throw new IllegalArgumentException("Unknown tier");
-        return tier - MEEnergySpec.MIN_TIER;
-    }
-
-    private static int bucketId(final MEEnergySpec.Role role, final int tier, final int color) {
+    private static int bucketId(final MEEnergySpec.Role role, final int color) {
         if (color < 0 || color >= MEEnergyGroupPlanner.COLOR_COUNT) throw new IllegalArgumentException("Unknown color");
-        return (Objects.requireNonNull(role, "role")
-            .ordinal() * TIERS + tierIndex(tier)) * MEEnergyGroupPlanner.COLOR_COUNT + color;
+        return Objects.requireNonNull(role, "role")
+            .ordinal() * MEEnergyGroupPlanner.COLOR_COUNT + color;
     }
 
     private static final class Bucket {
@@ -615,7 +565,7 @@ public final class MEEnergyGridCache implements IMEEnergyGrid, MEEnergyRateBudge
         int count;
     }
 
-    /** Intrusive indexed reference; callers must check tier epoch and isCurrent before using a snapshot. */
+    /** Intrusive indexed reference; callers must check the Grid epoch and isCurrent before using a snapshot. */
     public static final class Member {
 
         final MEEnergyGridCache cache;

@@ -26,6 +26,15 @@ public class MEEnergyComparisonFixture extends MEEnergyAENetworkFixture {
         return DEMAND_WAKE;
     }
 
+    public static boolean hasUnifiedGrid() {
+        try {
+            MEEnergyGridCache.class.getDeclaredMethod("epoch");
+            return true;
+        } catch (NoSuchMethodException tieredBaseline) {
+            return false;
+        }
+    }
+
     public static boolean defaultIsWildcard() {
         return MEEnergyGroupPlanner.matches(0, 16);
     }

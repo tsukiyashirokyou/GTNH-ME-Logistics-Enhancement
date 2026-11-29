@@ -11,6 +11,7 @@ import net.minecraft.network.PacketBuffer;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import com.cleanroommc.modularui.api.IGuiHolder;
 import com.cleanroommc.modularui.api.drawable.IKey;
@@ -19,21 +20,23 @@ import com.cleanroommc.modularui.factory.GuiManager;
 import com.cleanroommc.modularui.factory.PosGuiData;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.UISettings;
-import com.cleanroommc.modularui.value.IntValue;
 import com.cleanroommc.modularui.value.sync.IntSyncValue;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.value.sync.StringSyncValue;
-import com.cleanroommc.modularui.widgets.CycleButtonWidget;
 import com.kyou.gtnhmelogisticsenhancement.GTNHMELogisticsEnhancementMod;
 
 import appeng.api.config.SecurityPermissions;
 import appeng.api.networking.IGrid;
+import appeng.api.networking.IGridHost;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.security.IActionHost;
 import appeng.api.networking.security.ISecurityGrid;
-import appeng.tile.networking.TileController;
+import appeng.api.parts.IPart;
+import appeng.api.parts.IPartHost;
+import appeng.me.helpers.IGridProxyable;
+import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 
-/** Controller-local, permission-checked, server-authoritative MUI2 telemetry. */
+/** Device-local, permission-checked, server-authoritative MUI2 telemetry. */
 public final class MEEnergyMonitorGui extends AbstractUIFactory<PosGuiData> {
 
     private static final MEEnergyMonitorGui FACTORY = new MEEnergyMonitorGui();
@@ -53,13 +56,13 @@ public final class MEEnergyMonitorGui extends AbstractUIFactory<PosGuiData> {
 
     public static boolean open(final EntityPlayer player, final int x, final int y, final int z) {
         final PosGuiData data = new PosGuiData(player, x, y, z);
-        if (!(player instanceof EntityPlayerMP) || controller(data) == null) return false;
+        if (!(player instanceof EntityPlayerMP) || networkDevice(data) == null) return false;
         GuiManager.open(FACTORY, data, (EntityPlayerMP) player);
         return true;
     }
 
     /** Check range and loaded chunks before any tile lookup, including crafted factory-open requests. */
-    static TileEntity controller(final PosGuiData data) {
+    static TileEntity networkDevice(final PosGuiData data) {
         final EntityPlayer player = data.getPlayer();
         final ItemStack held = player.getHeldItem();
         if (data.getWorld().isRemote || player.isDead
@@ -74,7 +77,7 @@ public final class MEEnergyMonitorGui extends AbstractUIFactory<PosGuiData> {
                 .chunkExists(data.getX() >> 4, data.getZ() >> 4))
             return null;
         final TileEntity tile = data.getTileEntity();
-        if (!(tile instanceof TileController) || tile.isInvalid()) return null;
+        if (!isNetworkDevice(tile)) return null;
         final IGridNode node = node(tile);
         if (node == null || node.getGrid() == null) return null;
         final ISecurityGrid security = node.getGrid()
@@ -82,8 +85,44 @@ public final class MEEnergyMonitorGui extends AbstractUIFactory<PosGuiData> {
         return security != null && security.hasPermission(player, SecurityPermissions.BUILD) ? tile : null;
     }
 
-    private static IGridNode node(final TileEntity tile) {
-        return ((IActionHost) tile).getActionableNode();
+    /** Client-safe host recognition; never asks for a node or a Grid. */
+    public static boolean isNetworkDevice(final TileEntity tile) {
+        if (tile == null || tile.isInvalid()) return false;
+        // Every native GT base tile exposes the AE interfaces, even ordinary non-ME machines.
+        if (tile instanceof IGregTechTileEntity && tile instanceof IGridProxyable)
+            return ((IGridProxyable) tile).getProxy() != null;
+        return tile instanceof IActionHost || tile instanceof IGridHost || tile instanceof IPartHost;
+    }
+
+    /** Resolve the device's primary network with bounded local lookups, never a Grid traversal. */
+    static IGridNode node(final TileEntity tile) {
+        if (tile instanceof IActionHost) {
+            final IGridNode node = ((IActionHost) tile).getActionableNode();
+            if (node != null) return node;
+        }
+        if (tile instanceof IPartHost) {
+            final IPartHost host = (IPartHost) tile;
+            IGridNode node = partNode(host.getPart(ForgeDirection.UNKNOWN));
+            if (node != null) return node;
+            for (final ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
+                node = partNode(host.getPart(side));
+                if (node != null) return node;
+            }
+        }
+        if (tile instanceof IGridHost) {
+            final IGridHost host = (IGridHost) tile;
+            IGridNode node = host.getGridNode(ForgeDirection.UNKNOWN);
+            if (node != null) return node;
+            for (final ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
+                node = host.getGridNode(side);
+                if (node != null) return node;
+            }
+        }
+        return null;
+    }
+
+    private static IGridNode partNode(final IPart part) {
+        return part == null ? null : part.getGridNode();
     }
 
     @Override
@@ -93,7 +132,7 @@ public final class MEEnergyMonitorGui extends AbstractUIFactory<PosGuiData> {
 
     @Override
     public boolean canInteractWith(final EntityPlayer player, final PosGuiData data) {
-        return player == data.getPlayer() && controller(data) != null;
+        return player == data.getPlayer() && networkDevice(data) != null;
     }
 
     @Override
@@ -126,7 +165,6 @@ public final class MEEnergyMonitorGui extends AbstractUIFactory<PosGuiData> {
             value -> { if (value >= 0 && value < 17 && (sync.isClient() || session.valid())) selection[0] = value; })
                 .allowC2S();
         sync.syncValue("color", color);
-        final IntValue page = new IntValue(0);
         final IntSyncValue status = new IntSyncValue(() -> {
             final MEEnergyMonitor monitor = session == null ? null : session.monitor();
             if (monitor == null || monitor.flowEnd() < 0) return 0;
@@ -139,18 +177,10 @@ public final class MEEnergyMonitorGui extends AbstractUIFactory<PosGuiData> {
             IKey.lang(PREFIX + "name")
                 .asWidget()
                 .pos(8, 6));
-        final CycleButtonWidget colors = new CycleButtonWidget().stateCount(17)
-            .value(color)
-            .size(184, 18)
-            .pos(8, 22);
-        for (int index = 0; index < 17; index++) colors.stateOverlay(index, IKey.lang(PREFIX + "color." + index));
-        panel.child(colors);
-        final CycleButtonWidget pages = new CycleButtonWidget().stateCount(3)
-            .value(page)
-            .size(178, 18)
-            .pos(200, 22);
-        for (int index = 0; index < 3; index++) pages.stateOverlay(index, IKey.lang(PREFIX + "page." + index));
-        panel.child(pages);
+        panel.child(
+            MEEnergyMonitorColorSelector.button(panel, color)
+                .size(370, 18)
+                .pos(8, 22));
         panel.child(
             IKey.dynamic(
                 () -> text(
@@ -160,26 +190,24 @@ public final class MEEnergyMonitorGui extends AbstractUIFactory<PosGuiData> {
                 .pos(8, 44)
                 .scale(0.7f)
                 .maxWidth(370));
-        panel.child(
-            IKey.dynamic(() -> text("heading." + page.getIntValue()))
-                .asWidget()
-                .pos(8, 59)
-                .scale(0.7f)
-                .maxWidth(370));
-        for (int tier = MEEnergySpec.MIN_TIER; tier <= MEEnergySpec.MAX_TIER; tier++) {
-            final int voltageTier = tier;
-            final StringSyncValue value = new StringSyncValue(() -> {
-                final MEEnergyMonitor monitor = session == null ? null : session.monitor();
-                return monitor == null ? "" : monitor.encodedRow(voltageTier, selection[0]);
-            });
-            sync.syncValue("tier" + tier, value);
-            final Display display = new Display();
-            final String tierName = MEEnergySpec.standard(MEEnergySpec.Role.ENERGY, tier)
-                .tierName();
+        final StringSyncValue value = new StringSyncValue(() -> {
+            final MEEnergyMonitor monitor = session == null ? null : session.monitor();
+            return monitor == null ? "" : monitor.encodedRow(selection[0]);
+        });
+        sync.syncValue("group", value);
+        for (int section = 0; section < 3; section++) {
+            final int metric = section;
             panel.child(
-                IKey.dynamic(() -> display.line(tierName, value.getStringValue(), page.getIntValue()))
+                IKey.lang(PREFIX + "heading." + metric)
                     .asWidget()
-                    .pos(8, 74 + (tier - 5) * 14)
+                    .pos(8, 59 + metric * 40)
+                    .scale(0.7f)
+                    .maxWidth(370));
+            final Display display = new Display();
+            panel.child(
+                IKey.dynamic(() -> display.line(value.getStringValue(), metric))
+                    .asWidget()
+                    .pos(8, 74 + metric * 40)
                     .scale(0.72f)
                     .maxWidth(370)
                     .tooltipDynamic(tooltip -> {
@@ -203,23 +231,17 @@ public final class MEEnergyMonitorGui extends AbstractUIFactory<PosGuiData> {
         return panel;
     }
 
-    private static String line(final String tier, final MEEnergyMonitorRow row, final int page) {
+    private static String line(final MEEnergyMonitorRow row, final int page) {
         if (page == 1) return text(
             "row.stock",
-            tier,
             compact(row.amount(0), 1),
             compact(row.amount(1), 1),
             compact(row.amount(2), 1),
             compact(row.amount(3), 1));
-        if (page == 2) return text(
-            "row.limit",
-            tier,
-            compact(row.amount(4), 1),
-            compact(row.amount(5), 1),
-            compact(row.amount(6), 1));
+        if (page == 2)
+            return text("row.limit", compact(row.amount(4), 1), compact(row.amount(5), 1), compact(row.amount(6), 1));
         return text(
             "row.flow",
-            tier,
             row.onlineSources(),
             row.sources(),
             row.onlineTargets(),
@@ -256,9 +278,9 @@ public final class MEEnergyMonitorGui extends AbstractUIFactory<PosGuiData> {
         private int page = -1;
         private String line;
 
-        String line(final String tier, final String value, final int selectedPage) {
+        String line(final String value, final int selectedPage) {
             if (this.line == null || this.page != selectedPage || !java.util.Objects.equals(this.encoded, value)) {
-                this.line = MEEnergyMonitorGui.line(tier, read(value), selectedPage);
+                this.line = MEEnergyMonitorGui.line(read(value), selectedPage);
                 this.page = selectedPage;
             }
             return this.line;
@@ -288,7 +310,7 @@ public final class MEEnergyMonitorGui extends AbstractUIFactory<PosGuiData> {
         Session(final PosGuiData data) {
             this.data = data;
             this.world = data.getWorld();
-            this.tile = controller(data);
+            this.tile = networkDevice(data);
             this.node = this.tile == null ? null : node(this.tile);
             this.grid = this.node == null ? null : this.node.getGrid();
             final IMEEnergyGrid energy = this.grid == null ? null : this.grid.getCache(IMEEnergyGrid.class);
@@ -298,7 +320,7 @@ public final class MEEnergyMonitorGui extends AbstractUIFactory<PosGuiData> {
         boolean valid() {
             return !this.closed && this.data.getPlayer().worldObj == this.world
                 && this.cache != null
-                && controller(this.data) == this.tile
+                && networkDevice(this.data) == this.tile
                 && node(this.tile) == this.node
                 && this.node.getGrid() == this.grid
                 && this.grid.getCache(IMEEnergyGrid.class) == this.cache

@@ -4,7 +4,7 @@ import java.util.Arrays;
 import java.util.Objects;
 
 /**
- * Reusable, sliceable weighted plan for one voltage group. No TE references or EU writes.
+ * Reusable, sliceable weighted plan with independent color pools. No TE references or EU writes.
  * Target credit is persistent runtime scheduling state; reservations belong only to this plan.
  */
 public final class MEEnergyEpochPlan {
@@ -35,6 +35,7 @@ public final class MEEnergyEpochPlan {
     private int nextStart;
     private int start;
     private int period;
+    private int deadlineSlack = DEADLINE_SLACK;
     private int round;
     private int offset;
     private int bonusCount;
@@ -58,17 +59,25 @@ public final class MEEnergyEpochPlan {
     private int cancelIndex;
 
     public void begin(final long newEpoch, final long now, final int periodTicks) {
+        begin(newEpoch, now, periodTicks, DEADLINE_SLACK);
+    }
+
+    /** A fixed service window is chosen once, before collection; replans cannot extend it. */
+    public void begin(final long newEpoch, final long now, final int periodTicks, final int slack) {
         if (newEpoch < 0 || newEpoch < this.epoch
             || now < 0
-            || now > Long.MAX_VALUE - DEADLINE_SLACK
             || periodTicks < 1
-            || periodTicks > MAX_PERIOD) {
+            || periodTicks > MAX_PERIOD
+            || slack < DEADLINE_SLACK
+            || slack > Math.max(DEADLINE_SLACK, periodTicks - 1)
+            || now > Long.MAX_VALUE - slack) {
             throw new IllegalArgumentException("Invalid epoch, tick or period");
         }
         if (this.epoch >= 0 && now < this.lastRecordTick) {
             throw new IllegalArgumentException("Game tick moved backwards");
         }
-        if (newEpoch == this.epoch && (periodTicks != this.period || now > deadlineTick())) {
+        if (newEpoch == this.epoch
+            && (periodTicks != this.period || slack != this.deadlineSlack || now > deadlineTick())) {
             throw new IllegalArgumentException("A replan cannot change or extend its epoch");
         }
         cancel();
@@ -76,6 +85,7 @@ public final class MEEnergyEpochPlan {
         this.epoch = newEpoch;
         this.lastRecordTick = now;
         this.period = periodTicks;
+        this.deadlineSlack = slack;
         this.graph.reset();
         this.collecting = true;
     }
@@ -275,7 +285,7 @@ public final class MEEnergyEpochPlan {
 
     public long deadlineTick() {
         if (this.epoch < 0) throw new IllegalStateException("No epoch");
-        return this.epochStartTick + DEADLINE_SLACK;
+        return this.epochStartTick + this.deadlineSlack;
     }
 
     public int targetCount() {

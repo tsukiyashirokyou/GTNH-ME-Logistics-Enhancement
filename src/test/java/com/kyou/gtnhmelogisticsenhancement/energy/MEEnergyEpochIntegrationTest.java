@@ -26,7 +26,7 @@ public class MEEnergyEpochIntegrationTest {
     public static Collection<Object[]> scenarios() {
         return Arrays.asList(
             new Object[][] { { "defaultAndColoredPoolsAreIsolatedWithoutUnmatchedDebits" },
-                { "mixedAmperagesPoolOnlyWithinMatchingVoltageAndColor" },
+                { "mixedTiersAndAmperagesPoolOnlyWithinMatchingColor" },
                 { "batchesShareOneDeadlineAndStableIntermediateTicksDoNoQueries" },
                 { "overloadedPlanningExpiresWithoutChargingAndDoesNotCatchUp" },
                 { "invalidationBetweenSlicesCancelsUncommittedWork" },
@@ -37,7 +37,8 @@ public class MEEnergyEpochIntegrationTest {
                 { "migrationAfterPartialExecutionNeverReplaysOldGridWork" },
                 { "scarceContinuousSupplyPreservesNominalWeightsOverManyEpochs" },
                 { "lateServiceCannotExtendScheduledDeadline" },
-                { "multipleVoltageGroupsShareOneCacheBudgetAndRemainIsolated" } });
+                { "allTiersShareOneCacheBudgetAndConserveAcrossSources" },
+                { "allTiersReceiveScheduledServiceFromOneHighTierSource" } });
     }
 
     @BeforeClass

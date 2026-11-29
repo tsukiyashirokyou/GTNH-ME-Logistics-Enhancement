@@ -198,7 +198,8 @@ gtnhmelogisticsenhancement.energy.waila.buffer=储存电量：%s / %s EU
 gtnhmelogisticsenhancement.energy.waila.group=颜色分组：%s
 gtnhmelogisticsenhancement.energy.family.STANDARD=仓体类型：普通
 gtnhmelogisticsenhancement.energy.family.MULTI=仓体类型：多安培
-gtnhmelogisticsenhancement.energy.connection_note=传输条件：同网、同电压；频道占用：1；不支持 EU 线缆。
+gtnhmelogisticsenhancement.energy.service=本网上次传输：%s | 本网过期轮数：%s
+gtnhmelogisticsenhancement.energy.connection_note=同一 ME 网络、同色组可跨电压互通；每仓一个频道；不连接 EU 电缆。
 gtnhmelogisticsenhancement.energy.loss_note=传输效率：95%（损耗由动力仓承担）
 gtnhmelogisticsenhancement.energy.paint_note=EU 分组：同色互通，未染色为独立组。
 gtnhmelogisticsenhancement.energy.faces_note=剪线钳：切换 ME 接线面
@@ -378,25 +379,23 @@ gt.blockmachines.gtnhmelogisticsenhancement.me_eu.multi_dynamo_uxv_4194304a.name
 gt.blockmachines.gtnhmelogisticsenhancement.me_eu.multi_energy_uxv_16777216a.name=UXV 16777216A ME 能源仓
 gt.blockmachines.gtnhmelogisticsenhancement.me_eu.multi_dynamo_uxv_16777216a.name=UXV 16777216A ME 动力仓
 
-# 控制器电力监测仪
+# ME 网络电力监测仪
 item.meEnergyMonitor.name=ME EU 网络监测仪
 gtnhmelogisticsenhancement.monitor.name=ME EU 网络监测仪
-gtnhmelogisticsenhancement.monitor.hint=右键 ME 控制器：网络电力监测
-gtnhmelogisticsenhancement.monitor.note=统计范围：ME 传输；显示平均功率。
-gtnhmelogisticsenhancement.monitor.denied=控制器不可访问：超出范围、未持有监测仪或无建造权限。
+gtnhmelogisticsenhancement.monitor.hint=右击任意 ME 网络设备或线缆，查看其主网络各颜色组的 EU 电力情况。
+gtnhmelogisticsenhancement.monitor.note=本色组汇总全部电压；仅统计 ME 转账；/t 指游戏 Tick。悬停查看精确 EU。
+gtnhmelogisticsenhancement.monitor.denied=无法查看此设备的网络：请检查网络连接、距离、手持监测仪及 AE 安全权限（建造权限）。
+gtnhmelogisticsenhancement.monitor.select_color=选择颜色分组
 gtnhmelogisticsenhancement.monitor.warming=读取电力数据中
 gtnhmelogisticsenhancement.monitor.no_sample=读取储能数据中
 gtnhmelogisticsenhancement.monitor.pending=更新中
 gtnhmelogisticsenhancement.monitor.ready=监测中
-gtnhmelogisticsenhancement.monitor.page.0=传输功率 / 仓室数量
-gtnhmelogisticsenhancement.monitor.page.1=储存电量 / 容量
-gtnhmelogisticsenhancement.monitor.page.2=额定上限（EU/t）
-gtnhmelogisticsenhancement.monitor.heading.0=电压  动力仓在线/总数  能源仓在线/总数  发送/接收/损耗（EU/t）
-gtnhmelogisticsenhancement.monitor.heading.1=电压   动力仓电量/容量   能源仓电量/容量
-gtnhmelogisticsenhancement.monitor.heading.2=电压   动力仓全部/在线上限   能源仓额定上限
-gtnhmelogisticsenhancement.monitor.row.flow=%s  动 %s/%s  能 %s/%s   %s / %s / %s
-gtnhmelogisticsenhancement.monitor.row.stock=%s  动 %s/%s  能 %s/%s
-gtnhmelogisticsenhancement.monitor.row.limit=%s  动 %s / %s   能 %s
+gtnhmelogisticsenhancement.monitor.heading.0=动力仓在线/总数  能源仓在线/总数  发送/接收/损耗（EU/t）
+gtnhmelogisticsenhancement.monitor.heading.1=动力仓电量/容量   能源仓电量/容量
+gtnhmelogisticsenhancement.monitor.heading.2=动力仓全部/在线上限   能源仓额定上限（EU/t）
+gtnhmelogisticsenhancement.monitor.row.flow=动 %s/%s  能 %s/%s   %s / %s / %s
+gtnhmelogisticsenhancement.monitor.row.stock=动 %s/%s  能 %s/%s
+gtnhmelogisticsenhancement.monitor.row.limit=动 %s / %s   能 %s
 gtnhmelogisticsenhancement.monitor.counts=在线/总数：动力仓 %s/%s，能源仓 %s/%s。
 gtnhmelogisticsenhancement.monitor.amount.0=动力仓储存电量：%s EU
 gtnhmelogisticsenhancement.monitor.amount.1=动力仓容量：%s EU

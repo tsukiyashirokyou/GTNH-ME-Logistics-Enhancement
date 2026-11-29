@@ -7,7 +7,7 @@ import java.util.Arrays;
 public final class MEEnergyMonitorWindow {
 
     public static final int PERIOD = 20;
-    public static final int CELLS = 17 * 9;
+    public static final int CELLS = MEEnergyGroupPlanner.COLOR_COUNT;
     private final Flow[] current = new Flow[CELLS];
     private final Value[] completed = new Value[CELLS];
     private long start;
@@ -58,10 +58,9 @@ public final class MEEnergyMonitorWindow {
         return this.completedEnd;
     }
 
-    public static int cell(final int tier, final int color) {
-        if (tier < 5 || tier > 13 || color < 0 || color > 16)
-            throw new IllegalArgumentException("Invalid monitoring group");
-        return color * 9 + tier - 5;
+    public static int cell(final int color) {
+        checkCell(color);
+        return color;
     }
 
     private static void checkCell(final int cell) {

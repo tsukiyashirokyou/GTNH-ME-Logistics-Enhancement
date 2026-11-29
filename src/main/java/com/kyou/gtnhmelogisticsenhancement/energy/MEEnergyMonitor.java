@@ -46,10 +46,10 @@ public final class MEEnergyMonitor {
         return this.viewers > 0 && now >= this.touched && now - this.touched < LEASE_TICKS;
     }
 
-    void record(final int tier, final int color, final long gross, final long net, final long now) {
+    void record(final int color, final long gross, final long net, final long now) {
         if (!live(now) || now < this.firstFullTick) return;
         advance(now);
-        this.window.record(MEEnergyMonitorWindow.cell(tier, color), gross, net, now);
+        this.window.record(MEEnergyMonitorWindow.cell(color), gross, net, now);
     }
 
     void advance(final long now) {
@@ -107,7 +107,7 @@ public final class MEEnergyMonitor {
         final MEEnergySpec spec = endpoint.spec();
         final int color = endpoint.businessColor();
         if (color < 0 || color >= 17) return;
-        final int index = MEEnergyMonitorWindow.cell(spec.tier(), color);
+        final int index = MEEnergyMonitorWindow.cell(color);
         if (this.collecting[index] == null) this.collecting[index] = new Cell();
         final Cell cell = this.collecting[index];
         final boolean source = spec.role() == MEEnergySpec.Role.DYNAMO;
@@ -127,12 +127,12 @@ public final class MEEnergyMonitor {
         else cell.values[source ? MEEnergyMonitorRow.SOURCE_STOCK : MEEnergyMonitorRow.TARGET_STOCK].add(stored);
     }
 
-    public MEEnergyMonitorRow row(final int tier, final int color) {
-        return this.rows[MEEnergyMonitorWindow.cell(tier, color)];
+    public MEEnergyMonitorRow row(final int color) {
+        return this.rows[MEEnergyMonitorWindow.cell(color)];
     }
 
-    String encodedRow(final int tier, final int color) {
-        final int cell = MEEnergyMonitorWindow.cell(tier, color);
+    String encodedRow(final int color) {
+        final int cell = MEEnergyMonitorWindow.cell(color);
         if (this.encoded[cell] == null) this.encoded[cell] = this.rows[cell].encode(this.window.value(cell));
         return this.encoded[cell];
     }
@@ -161,8 +161,8 @@ public final class MEEnergyMonitor {
         return this.stockReads;
     }
 
-    public MEEnergyMonitorWindow.Value flow(final int tier, final int color) {
-        return this.window.value(MEEnergyMonitorWindow.cell(tier, color));
+    public MEEnergyMonitorWindow.Value flow(final int color) {
+        return this.window.value(MEEnergyMonitorWindow.cell(color));
     }
 
     private static final class Cell {

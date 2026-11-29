@@ -46,14 +46,14 @@ public class MEEnergyMonitorResourcesTest {
     }
 
     @Test
-    public void bothLanguagesCoverColorsPagesAndExactMeasurementTooltips() throws Exception {
+    public void bothLanguagesCoverUnifiedColorGroupsAndExactMeasurementTooltips() throws Exception {
         final Set<String> expected = new HashSet<>();
-        for (final String key : new String[] { "name", "hint", "note", "denied", "warming", "no_sample", "pending",
-            "ready", "counts", "loss", "row.flow", "row.stock", "row.limit" }) expected.add(key);
+        for (final String key : new String[] { "name", "hint", "note", "denied", "select_color", "warming",
+            "no_sample", "pending", "ready", "counts", "loss", "row.flow", "row.stock", "row.limit" })
+            expected.add(key);
         for (int index = 0; index < 17; index++) expected.add("color." + index);
         for (int index = 0; index < 9; index++) expected.add("amount." + index);
         for (int index = 0; index < 3; index++) {
-            expected.add("page." + index);
             expected.add("heading." + index);
         }
         for (final String language : new String[] { "en_US", "zh_CN" }) {
@@ -69,6 +69,15 @@ public class MEEnergyMonitorResourcesTest {
             assertTrue(
                 entries.getProperty("gtnhmelogisticsenhancement.monitor.amount.6")
                     .contains("%s"));
+            assertFalse(
+                entries.getProperty("gtnhmelogisticsenhancement.monitor.heading.0")
+                    .contains("Tier"));
+            assertFalse(
+                entries.getProperty("gtnhmelogisticsenhancement.monitor.heading.0")
+                    .contains("电压"));
+            assertTrue(
+                entries.getProperty("gtnhmelogisticsenhancement.monitor.note")
+                    .contains(language.equals("en_US") ? "All tiers" : "全部电压"));
         }
     }
 }

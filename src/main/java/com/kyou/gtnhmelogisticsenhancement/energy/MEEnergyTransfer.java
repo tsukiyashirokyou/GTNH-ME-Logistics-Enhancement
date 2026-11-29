@@ -74,17 +74,7 @@ public final class MEEnergyTransfer {
             || target.endpoint()
                 .spec()
                 .role() != MEEnergySpec.Role.ENERGY
-            || source.endpoint()
-                .spec()
-                .tier()
-                != target.endpoint()
-                    .spec()
-                    .tier()
-            || !cache.isEpochValid(
-                source.endpoint()
-                    .spec()
-                    .tier(),
-                epoch)
+            || !cache.isEpochValid(epoch)
             || !source.isCurrent()
             || !target.isCurrent()
             || !source.endpoint()
@@ -156,13 +146,7 @@ public final class MEEnergyTransfer {
             if (net == free) cache.sleepTarget(target);
             this.writes += 2;
             this.commits++;
-            cache.recordMonitorTransfer(
-                from.spec()
-                    .tier(),
-                from.businessColor(),
-                debit,
-                net,
-                now);
+            cache.recordMonitorTransfer(from.businessColor(), debit, net, now);
             return net;
         } finally {
             this.committing = false;

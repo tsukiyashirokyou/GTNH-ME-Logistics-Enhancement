@@ -26,13 +26,17 @@ public class MEEnergyMonitorTest {
     public static Collection<Object[]> scenarios() {
         return Arrays.asList(
             new Object[][] { { "observersShareOneSampleBudgetAndClosingStopsTelemetry" },
-                { "stockCountsLimitsAndRawOverCapacityRemainSeparatedByColorAndTier" },
+                { "stockCountsLimitsAndRawOverCapacityAggregateAcrossTiersByColor" },
                 { "actualCommitsAreCountedOnceWithNativeIntegerLossCredit" },
                 { "membershipChangesDiscardPartialSamplesAndReleaseRemovedCursor" },
                 { "observationDoesNotChangeEnergyServiceOrFairness" },
                 { "all162HatchesUseNativeNonLaserVoltagePortsAndMeTraces" },
                 { "firstPartialTickIsExcludedAndNoRemainingBudgetMeansNoStockRead" },
-                { "controllerSessionsEnforceSecurityIdentityAndNeverLoadChunks" } });
+                { "networkDeviceSessionsEnforceSecurityIdentityAndNeverLoadChunks" },
+                { "nativeAndSidedNetworkDevicesResolvePrimaryNodesWithoutCrossingSecurity" },
+                { "monitorItemFallsThroughOnClientAndOrdinaryTilesWithoutLoadingChunks" },
+                { "colorFilterRejectsOutOfRangeAndStaleServerUpdates" },
+                { "nativeSprayPaletteDirectlySelectsEveryColorAndDefault" } });
     }
 
     @BeforeClass

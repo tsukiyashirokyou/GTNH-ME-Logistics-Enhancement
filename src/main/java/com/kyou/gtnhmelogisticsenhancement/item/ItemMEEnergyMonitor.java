@@ -13,11 +13,10 @@ import net.minecraft.world.World;
 import com.kyou.gtnhmelogisticsenhancement.GTNHMELogisticsEnhancementMod;
 import com.kyou.gtnhmelogisticsenhancement.energy.MEEnergyMonitorGui;
 
-import appeng.tile.networking.TileController;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 
-/** A read-only controller instrument. It neither owns an AE node nor stores EU. */
+/** A read-only network instrument. It neither owns an AE node nor stores EU. */
 public final class ItemMEEnergyMonitor extends Item {
 
     public ItemMEEnergyMonitor() {
@@ -38,7 +37,8 @@ public final class ItemMEEnergyMonitor extends Item {
     public boolean onItemUse(final ItemStack stack, final EntityPlayer player, final World world, final int x,
         final int y, final int z, final int side, final float hitX, final float hitY, final float hitZ) {
         if (!world.getChunkProvider()
-            .chunkExists(x >> 4, z >> 4) || !(world.getTileEntity(x, y, z) instanceof TileController)) return false;
+            .chunkExists(x >> 4, z >> 4) || !MEEnergyMonitorGui.isNetworkDevice(world.getTileEntity(x, y, z)))
+            return false;
         if (!world.isRemote && !MEEnergyMonitorGui.open(player, x, y, z))
             player.addChatMessage(new ChatComponentTranslation("gtnhmelogisticsenhancement.monitor.denied"));
         return true;

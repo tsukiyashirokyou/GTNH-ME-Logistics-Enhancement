@@ -100,9 +100,7 @@ public class MEEnergyPerformanceFixture extends MEEnergyAENetworkFixture {
                     if (from != null && to != null) this.frame.cache.transfers()
                         .commit(
                             this.frame.cache,
-                            this.frame.cache.epoch(
-                                source.spec()
-                                    .tier()),
+                            this.frame.cache.epoch(),
                             from,
                             to,
                             target.spec()
@@ -213,8 +211,8 @@ public class MEEnergyPerformanceFixture extends MEEnergyAENetworkFixture {
                     Arrays.sort(times);
                     long maxGap = 0, expirations = 0;
                     int sourceSlots = 0, targetSlots = 0, pendingSlots = 0;
-                    for (int tier = 5; tier <= 13; tier++) {
-                        final MEEnergyGroupState group = rig.frame.cache.group(tier);
+                    {
+                        final MEEnergyGroupState group = rig.frame.cache.group();
                         if (group != null) {
                             maxGap = Math.max(maxGap, group.maxServiceGap());
                             expirations += group.expirations();

@@ -159,7 +159,7 @@ public class MEEnergyOptimizationFixture extends MEEnergyTransferFixture {
             advance(1);
             frame.cache.onUpdateTick();
         }
-        assertEquals(900, frame.cache.activeCount(Role.DYNAMO, 5, 0));
+        assertEquals(900, frame.cache.activeCount(Role.DYNAMO, 0));
         final long refreshed = frame.cache.refreshes();
         int queries = 0;
         for (final FakeNode node : nodes) queries += node.activeQueries;
@@ -265,7 +265,7 @@ public class MEEnergyOptimizationFixture extends MEEnergyTransferFixture {
         assertTrue(frame.cache.maxTickWork() <= MEEnergyGridCache.WORK_PER_TICK);
         assertEquals(
             0,
-            frame.cache.group(5)
+            frame.cache.group()
                 .expirations());
     }
 
@@ -292,7 +292,7 @@ public class MEEnergyOptimizationFixture extends MEEnergyTransferFixture {
             for (final IMEEnergyEndpoint target : targets) if (!consume(target)) misses++;
             poll(targets);
             for (final Frame frame : frames) frame.cache.onUpdateTick();
-            if (tick >= 100) for (final Frame frame : frames) if (frame.cache.group(5)
+            if (tick >= 100) for (final Frame frame : frames) if (frame.cache.group()
                 .lastServiceTick() == MEEnergyTickClock.now()) serviceTicks.add(MEEnergyTickClock.now() % 10);
         }
         assertEquals(0, misses);
@@ -302,7 +302,7 @@ public class MEEnergyOptimizationFixture extends MEEnergyTransferFixture {
             serviceTicks.size());
         for (final Frame frame : frames) assertEquals(
             0,
-            frame.cache.group(5)
+            frame.cache.group()
                 .expirations());
     }
 
@@ -325,12 +325,12 @@ public class MEEnergyOptimizationFixture extends MEEnergyTransferFixture {
             for (final IMEEnergyEndpoint target : targets) bounds(target);
         }
         assertEquals(
-            "Adequate per-tier gross supply must survive shared-budget scheduling and fragmentation",
+            "Adequate mixed-tier gross supply must survive shared-budget scheduling and fragmentation",
             0,
             misses);
-        for (int tier = 5; tier <= 13; tier++) assertEquals(
+        assertEquals(
             0,
-            frame.cache.group(tier)
+            frame.cache.group()
                 .expirations());
         assertTrue(frame.cache.maxTickWork() <= MEEnergyGridCache.WORK_PER_TICK);
     }
@@ -410,7 +410,7 @@ public class MEEnergyOptimizationFixture extends MEEnergyTransferFixture {
         assertEquals(targets.size(), frame.cache.dormantCount());
         assertEquals(
             0,
-            frame.cache.group(5)
+            frame.cache.group()
                 .expirations());
         assertTrue(frame.cache.maxTickWork() <= MEEnergyGridCache.WORK_PER_TICK);
         ledger.assertConserved();
@@ -425,14 +425,14 @@ public class MEEnergyOptimizationFixture extends MEEnergyTransferFixture {
         final IMEEnergyEndpoint waking = add(frame, Role.ENERGY, 5, 4, true);
         frame.cache.onUpdateTick(); // Zero initial source tokens; only the already-full target sleeps.
         assertEquals(1, frame.cache.dormantCount());
-        assertEquals(3, frame.cache.demandCount(5, 0));
-        final MEEnergyGridCache.Member first = frame.cache.firstDemand(5, 0);
+        assertEquals(3, frame.cache.demandCount(0));
+        final MEEnergyGridCache.Member first = frame.cache.firstDemand(0);
         final MEEnergyGridCache.Member second = first.nextDemand();
         final MEEnergyGridCache.Member third = second.nextDemand();
         final MEEnergyGridCache.Member dormant = third.next();
         assertTrue(first.endpoint() == a);
         assertTrue(dormant.endpoint() == waking);
-        final MEEnergyGroupState group = frame.cache.group(5);
+        final MEEnergyGroupState group = frame.cache.group();
         final MEEnergyGridCache.Member[] resume = (MEEnergyGridCache.Member[]) field(MEEnergyGroupState.class, "resume")
             .get(group);
         resume[MEEnergyGroupPlanner.COLOR_COUNT] = second; // Snapshot rotation B, C, A.
@@ -445,7 +445,7 @@ public class MEEnergyOptimizationFixture extends MEEnergyTransferFixture {
                 waking.spec()
                     .capacity() - 1);
         frame.cache.wakeTarget(dormant); // Appends D after C while the demand snapshot is in flight.
-        assertEquals(4, frame.cache.demandCount(5, 0));
+        assertEquals(4, frame.cache.demandCount(0));
         assertTrue(group.step(MEEnergyTickClock.now())); // C must wrap to A instead of newly appended D.
         assertTrue(group.step(MEEnergyTickClock.now()));
         final MEEnergyGridCache.Member[] snapshot = (MEEnergyGridCache.Member[]) field(

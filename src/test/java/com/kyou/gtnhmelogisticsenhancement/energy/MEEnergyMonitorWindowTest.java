@@ -12,7 +12,7 @@ public class MEEnergyMonitorWindowTest {
     @Test
     public void tickBoundaryIncludesAllSameTickCommitsAndPublishesOnlyCompletedWindows() {
         final MEEnergyMonitorWindow window = new MEEnergyMonitorWindow(0);
-        final int cell = MEEnergyMonitorWindow.cell(5, 0);
+        final int cell = MEEnergyMonitorWindow.cell(0);
         window.record(cell, 11, 10, 0);
         window.record(cell, 21, 20, 19);
         window.record(cell, 2, 1, 19);
@@ -47,9 +47,9 @@ public class MEEnergyMonitorWindowTest {
     }
 
     @Test
-    public void colorsTiersAndAmountsAboveLongRemainIndependentAndExact() {
+    public void colorsAndAmountsAboveLongRemainIndependentAndExact() {
         final MEEnergyMonitorWindow window = new MEEnergyMonitorWindow(0);
-        final int first = MEEnergyMonitorWindow.cell(5, 0), second = MEEnergyMonitorWindow.cell(13, 16);
+        final int first = MEEnergyMonitorWindow.cell(0), second = MEEnergyMonitorWindow.cell(16);
         window.record(first, Long.MAX_VALUE, Long.MAX_VALUE - 1, 0);
         window.record(first, Long.MAX_VALUE, Long.MAX_VALUE - 1, 1);
         window.record(second, 11, 10, 2);
@@ -63,9 +63,11 @@ public class MEEnergyMonitorWindowTest {
             window.value(first)
                 .loss());
         assertEquals(BigInteger.valueOf(11), window.value(second).gross);
-        assertEquals(BigInteger.ZERO, window.value(MEEnergyMonitorWindow.cell(6, 0)).gross);
+        assertEquals(17, MEEnergyMonitorWindow.CELLS);
+        assertEquals(BigInteger.ZERO, window.value(MEEnergyMonitorWindow.cell(1)).gross);
         assertThrows(IllegalArgumentException.class, () -> window.record(first, 0, 1, 20));
         assertThrows(IllegalArgumentException.class, () -> window.advance(19));
-        assertThrows(IllegalArgumentException.class, () -> MEEnergyMonitorWindow.cell(4, 0));
+        assertThrows(IllegalArgumentException.class, () -> MEEnergyMonitorWindow.cell(-1));
+        assertThrows(IllegalArgumentException.class, () -> MEEnergyMonitorWindow.cell(17));
     }
 }
