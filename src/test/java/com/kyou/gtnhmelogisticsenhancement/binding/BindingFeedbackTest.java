@@ -30,7 +30,6 @@ public class BindingFeedbackTest {
                 // The real server supplies the clicked dimension and coordinates, for this player only.
                 final String rendered = String.format(Locale.ROOT, message, 7, 12345, 67, -23456);
                 if (outcome == BindingToolLogic.Outcome.SOURCE_SELECTED || outcome == BindingToolLogic.Outcome.BOUND
-                    || outcome == BindingToolLogic.Outcome.BOUND_PENDING
                     || outcome == BindingToolLogic.Outcome.BOUND_SAME_GRID
                     || outcome == BindingToolLogic.Outcome.DUPLICATE_INTERFACE) {
                     assertTrue(rendered.contains("12345"));

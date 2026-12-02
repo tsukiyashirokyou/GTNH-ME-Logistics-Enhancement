@@ -171,6 +171,12 @@ public final class RouteGraph<G> {
         return this.limited;
     }
 
+    /** A one-shot check for explicit requests, bounded by the same graph limits as incremental traversal. */
+    boolean completeCheck() {
+        this.step(MAX_STEPS + 1);
+        return this.isComplete() && this.isFresh();
+    }
+
     public boolean isFresh() {
         if (!this.sameGeneration()) {
             return false;

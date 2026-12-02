@@ -19,6 +19,7 @@ import com.kyou.gtnhmelogisticsenhancement.GTNHMELogisticsEnhancementMod;
 import com.kyou.gtnhmelogisticsenhancement.binding.BindingToolLogic;
 import com.kyou.gtnhmelogisticsenhancement.binding.BindingToolNbt;
 import com.kyou.gtnhmelogisticsenhancement.tile.TileMETransferDrive;
+import com.kyou.gtnhmelogisticsenhancement.transfer.AETransferController.BindingCycleException;
 import com.kyou.gtnhmelogisticsenhancement.transfer.DualInterfaceTarget;
 import com.kyou.gtnhmelogisticsenhancement.transfer.TransferTarget;
 
@@ -76,6 +77,9 @@ public final class ItemNetworkBindingTool extends Item {
                     x,
                     y,
                     z));
+        } catch (final BindingCycleException rejected) {
+            player.addChatMessage(
+                new ChatComponentTranslation(MESSAGE + (rejected.cycleFound ? "cycle_found" : "cycle_check_incomplete")));
         } catch (final RuntimeException failure) {
             GTNHMELogisticsEnhancementMod.LOG.warn("ME network binding failed at {},{},{}", x, y, z, failure);
             player.addChatMessage(new ChatComponentTranslation(MESSAGE + "api_failure"));

@@ -23,6 +23,7 @@ final class GridStorageDestination implements TransferTransaction.Destination {
     private final Supplier<IMEMonitor<?>> monitor;
     private final ResultQuantity quantity;
     private final int fillPercent;
+    private String failure;
 
     GridStorageDestination(final IAEStack<?> identity, final Object source, final BaseActionSource actionSource,
         final Supplier<IMEMonitor<?>> monitor, final ResultQuantity quantity) {
@@ -41,6 +42,7 @@ final class GridStorageDestination implements TransferTransaction.Destination {
 
     @Override
     public long simulate(final long amount) {
+        this.failure = null;
         return this.inject(amount, Actionable.SIMULATE);
     }
 
@@ -49,11 +51,19 @@ final class GridStorageDestination implements TransferTransaction.Destination {
         return this.inject(amount, Actionable.MODULATE);
     }
 
+    String getFailure() {
+        return this.failure;
+    }
+
     @SuppressWarnings({ "rawtypes", "unchecked" })
     private long inject(final long amount, final Actionable mode) {
-        if (this.fillPercent == 0) return 0;
+        if (this.fillPercent == 0) {
+            this.failure = "fill_limit";
+            return 0;
+        }
         final IMEMonitor destination = this.monitor.get();
         if (destination == null) {
+            this.failure = "target_changed";
             return 0;
         }
         return TransferInjectionGuard.call(this.source, () -> {
@@ -67,7 +77,14 @@ final class GridStorageDestination implements TransferTransaction.Destination {
                 final long remaining = TransferEnergy.MAX_AMOUNT - this.quantity.amount(
                     destination.injectItems(probe, Actionable.SIMULATE, this.actionSource),
                     TransferEnergy.MAX_AMOUNT);
-                if (remaining == 0 || this.monitor.get() != destination) return 0L;
+                if (remaining == 0) {
+                    this.failure = "rejected";
+                    return 0L;
+                }
+                if (this.monitor.get() != destination) {
+                    this.failure = "target_changed";
+                    return 0L;
+                }
                 // AE optimizes this exact-identity query, including deduplication for nested networks. Do not
                 // refresh the monitor's full storage list or introduce a second inventory cache.
                 final IMEInventory network = destination.getExternalNetworkInventory();
@@ -80,14 +97,25 @@ final class GridStorageDestination implements TransferTransaction.Destination {
                     amount,
                     TransferFillLimit
                         .allowance(this.quantity.amount(stored, Long.MAX_VALUE), remaining, this.fillPercent));
-                if (permitted == 0 || this.monitor.get() != destination) return 0L;
+                if (permitted < amount) {
+                    this.failure = "fill_limit";
+                }
+                if (permitted == 0) return 0L;
+                if (this.monitor.get() != destination) {
+                    this.failure = "target_changed";
+                    return 0L;
+                }
                 if (mode == Actionable.SIMULATE) return permitted;
             }
             final IAEStack<?> input = this.identity.copy()
                 .setStackSize(permitted)
                 .setCraftable(false);
             final IAEStack<?> leftover = destination.injectItems(input, mode, this.actionSource);
-            return permitted - this.quantity.amount(leftover, permitted);
+            final long accepted = permitted - this.quantity.amount(leftover, permitted);
+            if (accepted < permitted) {
+                this.failure = "rejected";
+            }
+            return accepted;
         });
     }
 

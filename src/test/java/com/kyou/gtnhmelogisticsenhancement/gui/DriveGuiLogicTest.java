@@ -37,6 +37,24 @@ public class DriveGuiLogicTest {
     }
 
     @Test
+    public void manualCycleCheckRequiresAValidSessionAndDoesNotChangeSettings() {
+        final DriveGuiAction action = this.action(DriveGuiAction.Kind.CHECK_CYCLES, 0, null, "", "");
+        this.context.canUse = false;
+        assertEquals("denied", DriveGuiLogic.apply(action, this.context));
+        this.context.canUse = true;
+        this.context.locked = true;
+        assertEquals("locked", DriveGuiLogic.apply(action, this.context));
+        assertEquals(0, this.context.cycleChecks);
+        this.context.locked = false;
+        assertEquals("cycle_check_clear", DriveGuiLogic.apply(action, this.context));
+        assertEquals(1, this.context.cycleChecks);
+        assertEquals(0, this.context.settings.mutations);
+        this.context.settings.revision++;
+        assertEquals("stale", DriveGuiLogic.apply(action, this.context));
+        assertEquals(1, this.context.cycleChecks);
+    }
+
+    @Test
     public void allPhysicalSlotsBelongToExactlyOneVisibleGroup() {
         for (int slot = 0; slot < 64; slot++) {
             int matches = 0;
@@ -542,6 +560,7 @@ public class DriveGuiLogicTest {
         boolean canUse = true;
         boolean locked;
         int page;
+        int cycleChecks;
         AccessRestriction access = AccessRestriction.READ_WRITE;
 
         Context() {
@@ -628,6 +647,12 @@ public class DriveGuiLogicTest {
         public void deleteTarget(UUID id) {
             this.registry.remove(id);
             this.changed();
+        }
+
+        @Override
+        public String checkCycles() {
+            this.cycleChecks++;
+            return "cycle_check_clear";
         }
 
         private TransferTarget target(UUID id) {

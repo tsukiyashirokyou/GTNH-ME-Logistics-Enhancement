@@ -260,6 +260,8 @@ public class DriveGuiNetworkTest {
             }
             target.setString("name", alias.toString());
             target.setString("status", "OFFLINE_OR_FORBIDDEN");
+            target.setBoolean("cycleDetected", index % 2 == 0);
+            target.setString("failure", "permission_denied");
             target.setInteger("priority", Integer.MAX_VALUE);
             target.setInteger("dimension", -123);
             target.setInteger("x", 29999999);
@@ -274,6 +276,7 @@ public class DriveGuiNetworkTest {
             state.setTag("selected" + group, ids.copy());
             state.setString("route" + group, "SPECIFIC");
             state.setInteger("fill" + group, group * 10);
+            state.setString("groupFailure" + group, "insufficient_energy");
         }
         final DriveGuiNetwork.StateMessage request = new DriveGuiNetwork.StateMessage();
         request.window = 1;

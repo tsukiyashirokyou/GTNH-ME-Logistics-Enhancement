@@ -2,6 +2,7 @@ package com.kyou.gtnhmelogisticsenhancement.gui;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -16,6 +17,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.nbt.NBTTagString;
 
+import com.kyou.gtnhmelogisticsenhancement.GTNHMELogisticsEnhancementMod;
 import com.kyou.gtnhmelogisticsenhancement.tile.DriveSlotLayout;
 import com.kyou.gtnhmelogisticsenhancement.tile.TileMETransferDrive;
 import com.kyou.gtnhmelogisticsenhancement.transfer.TargetRegistry;
@@ -373,6 +375,10 @@ public final class ContainerTransferDrive extends Container implements DriveGuiL
             configured |= route.getMode() == TargetRegistry.Mode.AUTOMATIC
                 || route.getMode() == TargetRegistry.Mode.SPECIFIC && !route.getTargetIds()
                     .isEmpty();
+            final String failure = this.tile.getTransferGroupFailure(group);
+            if (!failure.isEmpty()) {
+                state.setString("groupFailure" + group, failure);
+            }
         }
         state.setBoolean(
             "configured",
@@ -383,10 +389,16 @@ public final class ContainerTransferDrive extends Container implements DriveGuiL
         final NBTTagList targets = state.getTagList("targets", 10);
         for (int index = 0; index < targets.tagCount(); index++) {
             final NBTTagCompound target = targets.getCompoundTagAt(index);
+            final UUID id = UUID.fromString(target.getString("id"));
             target.setString(
                 "status",
-                this.tile.getTransferTargetStatus(UUID.fromString(target.getString("id")))
+                this.tile.getTransferTargetStatus(id)
                     .name());
+            target.setBoolean("cycleDetected", this.tile.wasTransferCycleDetected(id));
+            final String failure = this.tile.getTransferTargetFailure(this.page, id);
+            if (!failure.isEmpty()) {
+                target.setString("failure", failure);
+            }
         }
         if (force || !state.equals(this.lastSent)) {
             DriveGuiNetwork.send((EntityPlayerMP) this.owner, this.windowId, state);
@@ -452,6 +464,18 @@ public final class ContainerTransferDrive extends Container implements DriveGuiL
     @Override
     public void deleteTarget(final UUID id) {
         this.tile.removeTransferTarget(id);
+    }
+
+    @Override
+    public String checkCycles() {
+        try {
+            return "cycle_check_" + this.tile.checkTransferCycles()
+                .name()
+                .toLowerCase(Locale.ROOT);
+        } catch (final RuntimeException failure) {
+            GTNHMELogisticsEnhancementMod.LOG.warn("ME transfer cycle check failed", failure);
+            return "cycle_check_incomplete";
+        }
     }
 
     private final class CellSlot extends Slot {

@@ -381,6 +381,23 @@ public class TileMETransferDrive extends AENetworkInvTile implements ICellContai
         return this.transfer.getTargetStatus(id);
     }
 
+    public AETransferController.CycleCheck checkTransferCycles() {
+        this.requireServer();
+        return this.transfer.checkTransferCycles();
+    }
+
+    public boolean wasTransferCycleDetected(final UUID id) {
+        return this.transfer.wasCycleDetected(id);
+    }
+
+    public String getTransferGroupFailure(final int group) {
+        return this.transfer.getGroupFailure(group);
+    }
+
+    public String getTransferTargetFailure(final int group, final UUID id) {
+        return this.transfer.getTargetFailure(group, id);
+    }
+
     public void resetTransferRoutingConfiguration() {
         this.requireServer();
         this.transfer.resetRoutingConfiguration();

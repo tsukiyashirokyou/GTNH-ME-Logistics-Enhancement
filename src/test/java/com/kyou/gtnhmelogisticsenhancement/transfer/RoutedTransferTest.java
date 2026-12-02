@@ -2,6 +2,7 @@ package com.kyou.gtnhmelogisticsenhancement.transfer;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -10,6 +11,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.Test;
@@ -45,6 +47,34 @@ public class RoutedTransferTest {
         assertTrue(route.isFinished());
         assertEquals(0, this.step(route, 100));
         assertEquals(1, this.second.insertions);
+    }
+
+    @Test
+    public void successfulBatchesDoNotQueryAnUnusedTargetEvenIfItChangedGrids() {
+        final AtomicReference<Object> backupGrid = new AtomicReference<>(this.secondGrid);
+        final AtomicInteger backupChecks = new AtomicInteger();
+        final TargetRegistry registry = new TargetRegistry();
+        registry.register(binding(0));
+        registry.register(binding(1));
+        registry.setRoute(0, TargetRegistry.Route.automatic());
+        final RoutingCycle<Object> cycle = new RoutingCycle<>(
+            registry,
+            () -> this.sourceGrid,
+            binding -> binding.getX() == 0 ? new RoutingCycle.Endpoint<>(this.firstGrid, () -> this.firstGrid, () -> true)
+                : new RoutingCycle.Endpoint<>(this.secondGrid, () -> {
+                    backupChecks.incrementAndGet();
+                    return backupGrid.get();
+                }, () -> true));
+        cycle.prepare(4);
+        backupChecks.set(0);
+        backupGrid.set(this.firstGrid);
+        final RoutedTransfer<String, Object> route = new RoutedTransfer<>("item", 100, cycle, 0);
+        assertEquals(40, this.step(route, 40));
+        assertEquals(60, this.step(route, 60));
+        assertEquals(0, backupChecks.get());
+        assertEquals(100, this.first.stored);
+        assertEquals(0, this.second.insertions);
+        assertTrue(route.isFinished());
     }
 
     @Test
@@ -111,6 +141,17 @@ public class RoutedTransferTest {
         assertEquals(0, this.step(route, 100));
         assertEquals(0, this.second.insertions);
         assertEquals(0, this.source.extractions);
+    }
+
+    @Test
+    public void simulationAcceptedButNothingCouldBeExtractedStopsAtTheSource() {
+        this.source.extractLimit = 0;
+        final RoutedTransfer<String, Object> route = this.route(100, false);
+        assertEquals(0, this.step(route, 100));
+        assertTrue(route.isFinished());
+        assertTrue(route.stoppedAtSource());
+        assertEquals(1, this.source.extractions);
+        assertEquals(0, this.second.insertions);
     }
 
     @Test
@@ -246,10 +287,44 @@ public class RoutedTransferTest {
         assertEquals(30, this.step(route, 100));
         previousGrid.set(this.secondGrid);
         assertEquals(0, this.step(route, 100));
+        assertSame(cycle.targetsForGroup(0).get(0), route.getChangedTarget());
         assertEquals(0, this.second.insertions);
         assertEquals(70, this.source.count);
         previousGrid.set(this.firstGrid);
         assertEquals(0, this.step(route, 100));
+    }
+
+    @Test
+    public void previousTargetMergingDuringFallbackReturnsTheExtractedBatch() {
+        final AtomicReference<Object> previousGrid = new AtomicReference<>(this.firstGrid);
+        final TargetRegistry registry = new TargetRegistry();
+        registry.register(binding(0));
+        registry.register(binding(1));
+        registry.setRoute(0, TargetRegistry.Route.automatic());
+        final RoutingCycle<Object> cycle = new RoutingCycle<>(
+            registry,
+            () -> this.sourceGrid,
+            binding -> binding.getX() == 0 ? new RoutingCycle.Endpoint<>(this.firstGrid, previousGrid::get, () -> true)
+                : new RoutingCycle.Endpoint<>(this.secondGrid, () -> this.secondGrid, () -> true));
+        cycle.prepare(4);
+        this.first.actualCapacity = 30;
+        final RoutedTransfer<String, Object> route = new RoutedTransfer<>("item", 100, cycle, 0);
+        assertEquals(30, this.step(route, 100));
+        final long attempted = route.step(
+            100,
+            this.transaction,
+            this.source,
+            target -> this.inventories.get(target.getGrid()),
+            amount -> {
+                previousGrid.set(this.secondGrid);
+                return amount;
+            });
+        assertEquals(0, attempted);
+        assertEquals(70, this.source.count);
+        assertEquals(0, this.second.insertions);
+        assertFalse(this.transaction.isPending());
+        assertSame(cycle.targetsForGroup(0).get(0), route.getChangedTarget());
+        assertTrue(route.isIsolated());
     }
 
     @Test

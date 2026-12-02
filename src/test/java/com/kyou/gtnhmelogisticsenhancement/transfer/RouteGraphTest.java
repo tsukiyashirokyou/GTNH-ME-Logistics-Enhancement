@@ -38,7 +38,7 @@ public class RouteGraphTest {
         this.topology.drive(this.b, this.c);
         this.topology.drive(this.c, this.a);
         final RouteGraph<Object> graph = this.graph(this.b);
-        finish(graph);
+        assertTrue(graph.completeCheck());
         assertTrue(graph.blocks(this.b));
     }
 
@@ -164,7 +164,7 @@ public class RouteGraphTest {
             this.topology.drive(this.b);
         }
         final RouteGraph<Object> graph = this.graph(this.b);
-        finish(graph);
+        assertFalse(graph.completeCheck());
         assertTrue(graph.isLimited());
         assertFalse(graph.isComplete());
     }

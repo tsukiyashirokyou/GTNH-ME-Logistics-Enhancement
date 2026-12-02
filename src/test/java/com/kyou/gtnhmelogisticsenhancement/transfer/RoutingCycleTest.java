@@ -5,7 +5,9 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -22,22 +24,17 @@ public class RoutingCycleTest {
     private final AtomicInteger lookups = new AtomicInteger();
 
     @Test
-    public void destinationGuardChecksEachGridOnceAndStillReadsCurrentPermission() {
+    public void destinationGuardChecksOnlyTheUsedGridAndStillReadsCurrentPermission() {
         for (int i = 0; i < TargetRegistry.MAX_TARGETS; i++) {
             this.add(new Object(), 0);
         }
         this.registry.setRoute(0, TargetRegistry.Route.automatic());
         final AtomicInteger identityChecks = new AtomicInteger();
         final AtomicBoolean permitted = new AtomicBoolean(true);
-        final AtomicReference<Runnable> onOtherLookup = new AtomicReference<>(() -> {});
         final RoutingCycle<Object> cycle = new RoutingCycle<>(this.registry, this.source::get, binding -> {
             final AtomicReference<Object> current = this.grids.get(binding.getId());
             return new RoutingCycle.Endpoint<>(current.get(), () -> {
                 identityChecks.incrementAndGet();
-                if (binding.getX() == 1) {
-                    onOtherLookup.get()
-                        .run();
-                }
                 return current.get();
             }, permitted::get);
         });
@@ -45,11 +42,8 @@ public class RoutingCycleTest {
         final RoutingCycle.Target<Object> target = cycle.targetsForGroup(0)
             .get(0);
         identityChecks.set(0);
-        assertTrue(cycle.isTopologyValid() && target.isAvailable());
-        assertEquals(TargetRegistry.MAX_TARGETS + 1, identityChecks.get());
-        identityChecks.set(0);
         assertTrue(cycle.canUse(target));
-        assertEquals(TargetRegistry.MAX_TARGETS, identityChecks.get());
+        assertEquals(1, identityChecks.get());
         permitted.set(false);
         assertFalse(cycle.canUse(target));
         permitted.set(true);
@@ -62,9 +56,12 @@ public class RoutingCycleTest {
             other.getBinding()
                 .getId());
         otherGrid.set(target.getGrid());
+        assertTrue(cycle.canUse(target));
+        assertFalse(cycle.isTopologyValid());
+        selectedGrid.set(other.getGrid());
         assertFalse(cycle.canUse(target));
-        otherGrid.set(other.getGrid());
-        onOtherLookup.set(() -> selectedGrid.set(other.getGrid()));
+        selectedGrid.set(target.getGrid());
+        this.source.set(target.getGrid());
         assertFalse(cycle.canUse(target));
     }
 
@@ -244,6 +241,41 @@ public class RoutingCycleTest {
     }
 
     @Test
+    public void laterGroupsResolveOnlyNewBindingsAndKeepTheOriginalGroupCursor() {
+        final Object sharedGrid = new Object();
+        final TransferTarget low = this.add(sharedGrid, 0);
+        final TransferTarget unassigned = this.add(new Object(), 100);
+        final TransferTarget high = this.add(sharedGrid, 20);
+        final TransferTarget backup = this.add(new Object(), 10);
+        this.registry.setRoute(0, TargetRegistry.Route.specific(low.getId()));
+        this.registry.setRoute(1, TargetRegistry.Route.specific(Arrays.asList(low.getId(), backup.getId(), high.getId())));
+        this.registry.setRoute(2, TargetRegistry.Route.specific(unassigned.getId()));
+        final RoutingCycle<Object> cycle = this.cycle(1);
+
+        assertTrue(cycle.prepare(1));
+        assertEquals(1, this.lookups.get());
+        assertEquals(RoutingCycle.Status.READY, cycle.getStatus(low.getId()));
+        assertEquals(RoutingCycle.Status.UNVALIDATED, cycle.getStatus(unassigned.getId()));
+        final List<RoutingCycle.Target<Object>> original = cycle.targetsForGroup(0);
+        assertSame(low, original.get(0).getBinding());
+
+        cycle.ensureGroups(3);
+        assertFalse(cycle.prepare(1));
+        cycle.ensureGroups(3);
+        assertTrue(cycle.prepare(1));
+        assertEquals(3, this.lookups.get());
+        assertSame(original, cycle.targetsForGroup(0));
+        final List<RoutingCycle.Target<Object>> added = cycle.targetsForGroup(1);
+        assertSame(high, added.get(0).getBinding());
+        assertSame(backup, added.get(1).getBinding());
+        assertEquals(2, added.size());
+        assertEquals(RoutingCycle.Status.READY, cycle.getStatus(high.getId()));
+        assertEquals(RoutingCycle.Status.DUPLICATE_GRID, cycle.getStatus(low.getId()));
+        assertEquals(RoutingCycle.Status.UNVALIDATED, cycle.getStatus(unassigned.getId()));
+        assertTrue(cycle.targetsForGroup(2).isEmpty());
+    }
+
+    @Test
     public void prioritiesAndGroupSelectionsAreSnapshotsForTheCycle() {
         final TransferTarget first = this.add(new Object(), 10);
         final TransferTarget second = this.add(new Object(), 0);
@@ -353,12 +385,17 @@ public class RoutingCycleTest {
     }
 
     private RoutingCycle<Object> cycle() {
-        return new RoutingCycle<>(this.registry, this.source::get, binding -> {
-            this.lookups.incrementAndGet();
-            final AtomicReference<Object> reference = this.grids.get(binding.getId());
-            return reference.get() == null ? null
-                : new RoutingCycle.Endpoint<>(reference.get(), reference::get, () -> true);
-        });
+        return new RoutingCycle<>(this.registry, this.source::get, this::resolve);
+    }
+
+    private RoutingCycle<Object> cycle(final int groups) {
+        return new RoutingCycle<>(this.registry, this.source::get, this::resolve, groups);
+    }
+
+    private RoutingCycle.Endpoint<Object> resolve(final TransferTarget binding) {
+        this.lookups.incrementAndGet();
+        final AtomicReference<Object> reference = this.grids.get(binding.getId());
+        return reference.get() == null ? null : new RoutingCycle.Endpoint<>(reference.get(), reference::get, () -> true);
     }
 
     private RoutingCycle<Object> prepared() {

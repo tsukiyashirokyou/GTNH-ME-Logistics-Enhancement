@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -162,6 +163,31 @@ public final class TargetRegistry {
             this.orderedTargets = Collections.unmodifiableList(ordered);
         }
         return this.orderedTargets;
+    }
+
+    /** Stable priority order for the union of targets used by the eligible groups. */
+    public List<TransferTarget> byPriority(final int groupMask) {
+        final Set<UUID> selected = new HashSet<>();
+        for (int group = 0; group < this.routes.length; group++) {
+            if ((groupMask & (1 << group)) == 0) {
+                continue;
+            }
+            final Route route = this.routes[group];
+            if (route.mode == Mode.AUTOMATIC) {
+                return this.byPriority();
+            }
+            selected.addAll(route.targetIds);
+        }
+        if (selected.isEmpty()) {
+            return Collections.emptyList();
+        }
+        final List<TransferTarget> ordered = new ArrayList<>(selected.size());
+        for (final TransferTarget target : this.byPriority()) {
+            if (selected.contains(target.getId())) {
+                ordered.add(target);
+            }
+        }
+        return Collections.unmodifiableList(ordered);
     }
 
     /** Candidate edges only; never inspect cells or destination inventory to infer graph connectivity. */

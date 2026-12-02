@@ -17,7 +17,8 @@ public final class DriveGuiAction {
         TOGGLE_TARGET,
         SPECIFIC_MODE,
         STORAGE_PRIORITY,
-        FILL_PERCENT
+        FILL_PERCENT,
+        CHECK_CYCLES
     }
 
     public final Kind kind;

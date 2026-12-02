@@ -4,7 +4,6 @@ import static com.kyou.gtnhmelogisticsenhancement.tile.CellHandlerCacheTest.TYPE
 import static com.kyou.gtnhmelogisticsenhancement.tile.CellHandlerCacheTest.stack;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -163,43 +162,28 @@ public class GroupTransferControllerTest {
     }
 
     @Test
-    public void groupsShareCompletedProofsByStackTypeUntilExpiryOrInvalidation() throws Exception {
+    public void manualCycleCheckDoesNotConsumeOrRescheduleTransferWork() throws Exception {
         final GraphProbeDrive drive = new GraphProbeDrive();
         final AETransferController controller = controller(drive);
-        registerTarget(controller);
-        for (int group = 0; group < 3; group++) {
-            controller.setPeriodSeconds(group, 1);
-            controller.setRoute(group, TargetRegistry.Route.automatic());
-            drive.install(DriveSlotLayout.slot(group, 0), TYPES[group == 2 ? 1 : 0], 100);
-        }
+        final UUID target = registerTarget(controller);
+        controller.setPeriodSeconds(0, 1);
+        controller.setRoute(0, TargetRegistry.Route.automatic());
+        drive.install(0, TYPES[0], 100);
+        final int sourceLookups = drive.sourceLookups;
         tick(controller, 20);
-        final RoutingCycle<IGrid> cycle = new RoutingCycle<>(new TargetRegistry(), () -> drive.source, target -> null);
-        assertTrue(cycle.prepare(1));
-        field("cycle").set(controller, cycle);
-
-        assertTrue(prepareGroupGraph(controller, drive, 0));
-        final Object firstProof = field("graphProof").get(controller);
-        assertTrue(prepareGroupGraph(controller, drive, 1));
-        assertSame(firstProof, field("graphProof").get(controller));
-        assertTrue(prepareGroupGraph(controller, drive, 2));
-        assertNotSame(firstProof, field("graphProof").get(controller));
-
-        tick(controller, 19);
-        assertTrue(prepareGroupGraph(controller, drive, 1));
-        assertSame(firstProof, field("graphProof").get(controller));
-        controller.tick();
-        drive.onSourceLookup = controller::topologyChanged;
-        assertFalse(prepareGroupGraph(controller, drive, 1));
-        assertNull(field("graphProof").get(controller));
-        assertTrue(((Map<?, ?>) field("graphProofs").get(controller)).isEmpty());
-
-        drive.onSourceLookup = () -> {};
-        assertTrue(prepareGroupGraph(controller, drive, 1));
-        assertNotSame(firstProof, field("graphProof").get(controller));
-        controller.suspend();
+        assertEquals(sourceLookups, drive.sourceLookups);
+        assertTrue(queued(controller));
+        assertTrue(ready(controller, 0));
+        final long revision = controller.getConfigurationRevision();
+        final String status = controller.getStatus();
+        assertEquals(AETransferController.CycleCheck.NO_ROUTES, drive.checkTransferCycles());
+        assertTrue(drive.sourceLookups > sourceLookups);
+        assertTrue(queued(controller));
+        assertTrue(ready(controller, 0));
         assertNull(field("cycle").get(controller));
-        assertNull(field("graphProof").get(controller));
-        assertTrue(((Map<?, ?>) field("graphProofs").get(controller)).isEmpty());
+        assertEquals(status, controller.getStatus());
+        assertEquals(revision, controller.getConfigurationRevision());
+        assertEquals(RoutingCycle.Status.UNVALIDATED, drive.getTransferTargetStatus(target));
     }
 
     @Test
@@ -275,7 +259,6 @@ public class GroupTransferControllerTest {
                 assertFalse(field("active").getBoolean(controller));
                 assertFalse(queued(controller));
                 assertNull(field("cycle").get(controller));
-                assertNull(field("graphProof").get(controller));
             }
             for (int group = 0; group < DriveSlotLayout.GROUP_COUNT; group++) assertFalse(ready(controller, group));
         }
@@ -303,7 +286,6 @@ public class GroupTransferControllerTest {
         assertTrue(ready(controller, 7));
         for (int group = 0; group < 7; group++) assertFalse(ready(controller, group));
         assertNull(field("cycle").get(controller));
-        assertNull(field("graphProof").get(controller));
     }
 
     @Test
@@ -338,18 +320,26 @@ public class GroupTransferControllerTest {
         assertFalse(ready(controller, 0));
         assertNull(((Object[]) field("groupCursors").get(controller))[0]);
         assertNull(field("cycle").get(controller));
-        assertNull(field("graphProof").get(controller));
     }
 
     private static UUID registerTarget(final AETransferController controller) {
         return controller.registerTarget(new TransferTarget(UUID.randomUUID(), 0, 0, 64, 0));
     }
 
-    private static boolean prepareGroupGraph(final AETransferController controller, final GraphProbeDrive drive,
-        final int group) throws Exception {
-        invoke(controller, "selectGroup", new Class<?>[] { int.class }, group);
-        field("sourceInventory").set(controller, drive.getNativeCellHandler(DriveSlotLayout.slot(group, 0)));
-        return (boolean) invoke(controller, "prepareGraph", new Class<?>[0]);
+    @Test
+    public void configuredGroupWithoutBindingsReportsNoTargetWhenDue() throws Exception {
+        final IdleProbeDrive drive = new IdleProbeDrive();
+        final AETransferController controller = controller(drive);
+        controller.setPeriodSeconds(0, 1);
+        controller.setRoute(0, TargetRegistry.Route.automatic());
+        drive.install(0, TYPES[0], 100);
+        drive.forbidAE = true;
+        tick(controller, 19);
+        assertEquals("", drive.getTransferGroupFailure(0));
+        controller.tick();
+        assertEquals("no_target", drive.getTransferGroupFailure(0));
+        assertEquals("", drive.getTransferGroupFailure(1));
+        assertFalse(queued(controller));
     }
 
     private static void tick(final AETransferController controller, final int count) {
@@ -406,13 +396,13 @@ public class GroupTransferControllerTest {
                 if ("getGrid".equals(method.getName())) return this.source;
                 throw new AssertionError(method.getName());
             });
-        private Runnable onSourceLookup = () -> {};
+        int sourceLookups;
 
         GraphProbeDrive() throws Exception {}
 
         @Override
         public IGridNode getActionableNode() {
-            this.onSourceLookup.run();
+            this.sourceLookups++;
             return this.node;
         }
     }

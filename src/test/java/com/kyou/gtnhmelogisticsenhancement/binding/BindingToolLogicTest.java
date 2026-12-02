@@ -220,13 +220,21 @@ public class BindingToolLogicTest {
     }
 
     @Test
-    public void inactiveGridCanRemainAPendingBindingWhenTheInterfaceIsValidAndPermitted() {
+    public void targetWithoutAGridCannotBindBeforeTheLoopCheck() {
         this.context.grids.put(5, null);
-        assertEquals(BindingToolLogic.Outcome.BOUND_PENDING, this.use(this.selection(), this.targetPosition).outcome);
         assertEquals(
-            1,
-            this.source.registry.getTargets()
-                .size());
+            BindingToolLogic.Outcome.NETWORK_UNAVAILABLE,
+            this.use(this.selection(), this.targetPosition).outcome);
+        assertEquals(0, this.source.registrations);
+    }
+
+    @Test
+    public void sourceWithoutAGridCannotBindBeforeTheLoopCheck() {
+        this.source.grid = null;
+        assertEquals(
+            BindingToolLogic.Outcome.NETWORK_UNAVAILABLE,
+            this.use(this.selection(), this.targetPosition).outcome);
+        assertEquals(0, this.source.registrations);
     }
 
     @Test
@@ -286,7 +294,7 @@ public class BindingToolLogicTest {
     private static final class Source implements BindingToolLogic.Source {
 
         final UUID id = UUID.randomUUID();
-        final Object grid = new Object();
+        Object grid = new Object();
         final TargetRegistry registry = new TargetRegistry();
         boolean locked;
         boolean permission = true;

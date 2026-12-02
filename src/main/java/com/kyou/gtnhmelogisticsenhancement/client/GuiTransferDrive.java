@@ -8,6 +8,7 @@ import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraft.inventory.Slot;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
 
 import org.lwjgl.input.Keyboard;
@@ -24,6 +25,9 @@ import cpw.mods.fml.relauncher.SideOnly;
 /** A compact, texture-independent machine panel. Configuration always comes from the server snapshot. */
 @SideOnly(Side.CLIENT)
 public final class GuiTransferDrive extends GuiContainer {
+
+    private static final int CHECK_CYCLES_BUTTON = 24;
+    private static final String FAILURE_MARKER = " " + EnumChatFormatting.RED + "!";
 
     private final ContainerTransferDrive container;
     private GuiTextField period;
@@ -64,6 +68,10 @@ public final class GuiTransferDrive extends GuiContainer {
         return "ME Dual Interface".equals(name) ? tr("default_target_name") : name;
     }
 
+    private static String failureText(final String reason) {
+        return tr("last_transfer_failure", translatedOr("transfer_failure." + reason, "transfer_failure.unknown"));
+    }
+
     private String feedbackText() {
         if (!this.localError.isEmpty()) return this.localError;
         return translatedOr(
@@ -97,6 +105,7 @@ public final class GuiTransferDrive extends GuiContainer {
         this.button(17, 257, 167, 55, tr("save"));
         this.button(18, 183, 187, 129, tr("delete"));
         this.button(19, 137, 64, 29, tr("set"));
+        this.button(CHECK_CYCLES_BUTTON, 242, 3, 70, tr("check_cycles"));
         this.buttonList.add(new GuiButton(9, this.guiLeft + 142, this.guiTop + 79, 24, 14, tr("set")));
         for (int row = 0; row < 4; row++) {
             this.button(20 + row, 203, 23 + row * 17, 109, "");
@@ -259,6 +268,9 @@ public final class GuiTransferDrive extends GuiContainer {
             final GuiButton button = (GuiButton) element;
             button.enabled = editable;
             if (button.id < DriveSlotLayout.GROUP_COUNT) {
+                final String failure = this.state()
+                    .getString("groupFailure" + button.id);
+                button.displayString = Integer.toString(button.id + 1) + (failure.isEmpty() ? "" : FAILURE_MARKER);
                 button.enabled = this.state()
                     .hasKey("session")
                     && button.id != this.state()
@@ -276,6 +288,9 @@ public final class GuiTransferDrive extends GuiContainer {
                 button.enabled = button.id == 15 ? this.targetPage > 0
                     : (this.targetPage + 1) * 4 < this.targets()
                         .tagCount();
+            } else if (button.id == CHECK_CYCLES_BUTTON) {
+                button.enabled &= this.targets()
+                    .tagCount() > 0;
             } else if (button.id >= 20) {
                 final boolean checkbox = button.id >= 30;
                 final int index = this.targetPage * 4 + button.id - (checkbox ? 30 : 20);
@@ -285,16 +300,18 @@ public final class GuiTransferDrive extends GuiContainer {
                 if (button.visible) {
                     final NBTTagCompound target = this.targets()
                         .getCompoundTagAt(index);
+                    final String failureMarker = target.getString("failure")
+                        .isEmpty() ? "" : FAILURE_MARKER;
                     button.displayString = checkbox ? (this.isChosen(target.getString("id")) ? "x" : "-")
                         : this.fontRendererObj.trimStringToWidth(
-                            (target.getString("id")
+                            (target.getBoolean("cycleDetected") ? "! " : "") + (target.getString("id")
                                 .equals(this.selectedId) ? ">" : "") + (index + 1)
                                 + ". "
                                 + targetName(target)
                                 + " ["
                                 + target.getInteger("priority")
                                 + "]",
-                            101);
+                            101 - this.fontRendererObj.getStringWidth(failureMarker)) + failureMarker;
                 }
             }
         }
@@ -313,6 +330,15 @@ public final class GuiTransferDrive extends GuiContainer {
                 "",
                 this.state()
                     .getLong("revision"));
+        } else if (button.id == CHECK_CYCLES_BUTTON) {
+            this.request(
+                DriveGuiAction.Kind.CHECK_CYCLES,
+                group,
+                "",
+                "",
+                this.state()
+                    .getLong("revision"),
+                "");
         } else if (button.id >= 20) {
             final boolean checkbox = button.id >= 30;
             final int index = this.targetPage * 4 + button.id - (checkbox ? 30 : 20);
@@ -523,7 +549,7 @@ public final class GuiTransferDrive extends GuiContainer {
                     .tagCount()),
             183,
             7,
-            129);
+            57);
         final int group = this.state()
             .getInteger("page");
         this.line(tr("storage_priority_short", group + 1), 9, 68, 47);
@@ -616,6 +642,23 @@ public final class GuiTransferDrive extends GuiContainer {
         this.priority.drawTextBox();
         this.storagePriority.drawTextBox();
         this.fillPercent.drawTextBox();
+        if (mouseY >= this.guiTop + 23 && mouseY < this.guiTop + 39) {
+            for (int group = 0; group < DriveSlotLayout.GROUP_COUNT; group++) {
+                final int tabX = this.guiLeft + 10 + group * 20;
+                if (mouseX >= tabX && mouseX < tabX + 19) {
+                    final String failure = this.state()
+                        .getString("groupFailure" + group);
+                    if (!failure.isEmpty()) {
+                        this.drawHoveringText(
+                            this.fontRendererObj.listFormattedStringToWidth(failureText(failure), 240),
+                            mouseX,
+                            mouseY,
+                            this.fontRendererObj);
+                    }
+                    break;
+                }
+            }
+        }
         if (mouseX >= this.guiLeft + 9 && mouseX < this.guiLeft + 167
             && mouseY >= this.guiTop + 124
             && mouseY < this.guiTop + 140) {
@@ -724,6 +767,13 @@ public final class GuiTransferDrive extends GuiContainer {
                     tr(
                         "last_check",
                         translatedOr("target_status." + detail.getString("status"), "target_status.UNKNOWN")));
+                if (detail.getBoolean("cycleDetected")) {
+                    lines.add(tr("last_cycle_found"));
+                }
+                final String failure = detail.getString("failure");
+                if (!failure.isEmpty()) {
+                    lines.add(failureText(failure));
+                }
             }
             lines.add(tr("status", this.schedulerStatus()));
             lines.add(tr("not_proof"));

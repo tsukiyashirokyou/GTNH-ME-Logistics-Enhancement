@@ -2,6 +2,7 @@ package com.kyou.gtnhmelogisticsenhancement.transfer;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -164,10 +165,13 @@ public class GridStorageDestinationTest {
                     }
                 }));
         final Monitor monitor = new Monitor(bus);
-        assertEquals(0, this.move(this.identity, monitor, 80));
+        final GridStorageDestination destination = this.limited(this.identity, monitor, 100);
+        assertEquals(0, this.transaction.move(this.identity, 80, this.source, destination, amount -> amount));
+        assertEquals("rejected", destination.getFailure());
         assertEquals(100, this.source.count);
         listed.set(true);
-        assertEquals(80, this.move(this.identity, monitor, 80));
+        assertEquals(80, this.transaction.move(this.identity, 80, this.source, destination, amount -> amount));
+        assertNull(destination.getFailure());
         assertEquals(80, external.stored);
     }
 
@@ -353,11 +357,13 @@ public class GridStorageDestinationTest {
         final Monitor monitor = new Monitor(storage.endpoint);
         final GridStorageDestination destination = this.limited(this.identity, monitor, 80);
         assertEquals(5, this.transaction.move(this.identity, 100, this.source, destination, amount -> amount));
+        assertEquals("fill_limit", destination.getFailure());
         assertEquals(80, storage.stored);
         assertEquals(95, this.source.count);
         assertEquals(2, monitor.simulations);
         assertEquals(2, storage.stockQueries);
         assertEquals(0, this.transaction.move(this.identity, 100, this.source, destination, amount -> amount));
+        assertEquals("fill_limit", destination.getFailure());
         assertEquals(80, storage.stored);
         assertEquals(1, monitor.insertions);
     }
@@ -470,6 +476,7 @@ public class GridStorageDestinationTest {
         assertEquals(1, destination.simulate(100));
         storage.capacity = 0;
         assertEquals(0, this.transaction.move(this.identity, 100, this.source, destination, amount -> amount));
+        assertEquals("rejected", destination.getFailure());
         assertEquals(100, this.source.count);
         assertEquals(0, storage.stored);
         assertEquals(0, monitor.insertions);
@@ -588,6 +595,7 @@ public class GridStorageDestinationTest {
             (result, maximum) -> GridStorageDestination.checkedQuantity(this.identity, result, maximum),
             80);
         assertEquals(0, this.transaction.move(this.identity, 100, this.source, destination, amount -> amount));
+        assertEquals("target_changed", destination.getFailure());
         assertEquals(100, this.source.count);
         assertEquals(0, monitor.insertions);
         assertFalse(this.transaction.isPending());

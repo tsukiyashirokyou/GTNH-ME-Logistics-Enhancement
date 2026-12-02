@@ -26,7 +26,7 @@ public final class BindingToolLogic {
         LIMIT_REACHED,
         BOUND,
         BOUND_SAME_GRID,
-        BOUND_PENDING,
+        NETWORK_UNAVAILABLE,
         DUPLICATE_INTERFACE
     }
 
@@ -163,7 +163,8 @@ public final class BindingToolLogic {
             return result(Outcome.PERMISSION_DENIED);
         }
         final Object targetGrid = context.interfaceGrid(clicked);
-        if (targetGrid != null && targetGrid == source.grid()) {
+        final Object sourceGrid = source.grid();
+        if (targetGrid != null && targetGrid == sourceGrid) {
             return result(Outcome.SELF_GRID);
         }
         final TransferTarget target = new TransferTarget(
@@ -195,9 +196,12 @@ public final class BindingToolLogic {
         if (previous.size() >= TargetRegistry.MAX_TARGETS) {
             return result(Outcome.LIMIT_REACHED);
         }
+        if (sourceGrid == null || targetGrid == null) {
+            return result(Outcome.NETWORK_UNAVAILABLE);
+        }
         // All mutation goes through the device's existing validated registration entry point.
         source.register(target);
-        return result(targetGrid == null ? Outcome.BOUND_PENDING : sameGrid ? Outcome.BOUND_SAME_GRID : Outcome.BOUND);
+        return result(sameGrid ? Outcome.BOUND_SAME_GRID : Outcome.BOUND);
     }
 
     private static Result result(final Outcome outcome) {

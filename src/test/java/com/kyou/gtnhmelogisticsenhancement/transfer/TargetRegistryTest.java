@@ -59,6 +59,25 @@ public class TargetRegistryTest {
     }
 
     @Test
+    public void eligibleGroupsShareSelectedBindingsInStablePriorityOrder() {
+        final TransferTarget first = target(0, 0);
+        final TransferTarget second = target(1, 0);
+        final TransferTarget high = target(2, 5);
+        final TransferTarget unused = target(3, 10);
+        for (final TransferTarget target : new TransferTarget[] { first, second, high, unused }) {
+            this.registry.register(target);
+        }
+        this.registry.setRoute(0, TargetRegistry.Route.specific(java.util.Arrays.asList(second.getId(), first.getId())));
+        this.registry.setRoute(2, TargetRegistry.Route.automatic());
+        this.registry.setRoute(7, TargetRegistry.Route.specific(java.util.Arrays.asList(high.getId(), first.getId())));
+
+        assertEquals(java.util.Collections.emptyList(), this.registry.byPriority(0));
+        assertEquals(java.util.Arrays.asList(first, second), this.registry.byPriority(1));
+        assertEquals(java.util.Arrays.asList(high, first, second), this.registry.byPriority(1 | 1 << 7));
+        assertSame(this.registry.byPriority(), this.registry.byPriority(1 | 1 << 2));
+    }
+
+    @Test
     public void deletionClearsOnlyGroupsThatExplicitlyReferenceTheDeletedTarget() {
         final TransferTarget first = target(0, 0);
         final TransferTarget second = target(1, 0);

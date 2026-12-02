@@ -42,6 +42,8 @@ public final class DriveGuiLogic {
         void updateTarget(UUID id, String name, int priority);
 
         void deleteTarget(UUID id);
+
+        String checkCycles();
     }
 
     private DriveGuiLogic() {}
@@ -141,6 +143,8 @@ public final class DriveGuiLogic {
                     }
                     context.deleteTarget(action.target);
                     break;
+                case CHECK_CYCLES:
+                    return context.checkCycles();
                 default:
                     return "invalid";
             }
