@@ -72,6 +72,7 @@ public final class TargetRegistry {
     private final Map<UUID, TransferTarget> targets = new LinkedHashMap<>();
     private final Route[] routes = new Route[DriveSlotLayout.GROUP_COUNT];
     private final int[] fillPercents = new int[DriveSlotLayout.GROUP_COUNT];
+    private List<TransferTarget> orderedTargets;
 
     public TargetRegistry() {
         Arrays.fill(this.routes, Route.unassigned());
@@ -94,6 +95,7 @@ public final class TargetRegistry {
             throw new IllegalStateException("At most 64 interface bindings are supported");
         }
         this.targets.put(target.getId(), target);
+        this.orderedTargets = null;
         return target.getId();
     }
 
@@ -103,10 +105,13 @@ public final class TargetRegistry {
             throw new IllegalArgumentException("Unknown target ID");
         }
         this.targets.put(id, previous.withMetadata(name, priority));
+        this.orderedTargets = null;
     }
 
     public void remove(final UUID id) {
-        this.targets.remove(id);
+        if (this.targets.remove(id) != null) {
+            this.orderedTargets = null;
+        }
         for (int group = 0; group < this.routes.length; group++) {
             if (this.routes[group].targetIds.contains(id)) {
                 final Set<UUID> remaining = new LinkedHashSet<>(this.routes[group].targetIds);
@@ -150,10 +155,13 @@ public final class TargetRegistry {
     }
 
     public List<TransferTarget> byPriority() {
-        final List<TransferTarget> ordered = new ArrayList<>(this.targets.values());
-        // List.sort is stable: equal priorities retain registration order; avoid subtraction overflow.
-        ordered.sort((first, second) -> Integer.compare(second.getPriority(), first.getPriority()));
-        return Collections.unmodifiableList(ordered);
+        if (this.orderedTargets == null) {
+            final List<TransferTarget> ordered = new ArrayList<>(this.targets.values());
+            // List.sort is stable: equal priorities retain registration order; avoid subtraction overflow.
+            ordered.sort((first, second) -> Integer.compare(second.getPriority(), first.getPriority()));
+            this.orderedTargets = Collections.unmodifiableList(ordered);
+        }
+        return this.orderedTargets;
     }
 
     /** Candidate edges only; never inspect cells or destination inventory to infer graph connectivity. */

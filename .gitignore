@@ -61,3 +61,5 @@ replay_pid*.log
 # 临时文件
 *.tmp
 *.bak
+.neighbor-perf-verify/
+**/.gradle/

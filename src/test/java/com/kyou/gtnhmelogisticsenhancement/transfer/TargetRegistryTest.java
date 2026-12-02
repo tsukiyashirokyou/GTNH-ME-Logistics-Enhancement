@@ -90,6 +90,13 @@ public class TargetRegistryTest {
         final TransferTarget target = target(0, 0);
         this.registry.register(target);
         final List<TransferTarget> snapshot = this.registry.byPriority();
+        assertSame(snapshot, this.registry.byPriority());
+        final TransferTarget higher = target(1, 10);
+        this.registry.register(higher);
+        assertSame(
+            higher,
+            this.registry.byPriority()
+                .get(0));
         this.registry.updateMetadata(target.getId(), "Updated alias", 20);
         assertEquals(
             "Target 0",
@@ -102,9 +109,11 @@ public class TargetRegistryTest {
                 .getDisplayName());
         assertEquals(
             target.getId(),
-            this.registry.getTargets()
+            this.registry.byPriority()
                 .get(0)
                 .getId());
+        this.registry.remove(target.getId());
+        assertEquals(java.util.Collections.singletonList(higher), this.registry.byPriority());
     }
 
     @Test(expected = UnsupportedOperationException.class)

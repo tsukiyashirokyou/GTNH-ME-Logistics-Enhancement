@@ -335,12 +335,13 @@ public class GridStorageDestinationTest {
                     this.identity,
                     this.origin,
                     this.actionSource,
-                    () -> actual.isTopologyValid() ? target.getGrid().endpoint : null,
+                    () -> actual.canUse(target) ? target.getGrid().endpoint : null,
                     (result, maximum) -> GridStorageDestination.checkedQuantity(this.identity, result, maximum)),
                 amount -> amount));
         assertEquals(100, this.source.count);
         assertEquals(0, first.insertions);
         assertFalse(this.transaction.isPending());
+        assertTrue(route.isIsolated());
         assertEquals(0, this.routeStep(route));
         assertEquals(0, second.insertions);
     }

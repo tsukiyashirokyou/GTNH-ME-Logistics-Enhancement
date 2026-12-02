@@ -71,6 +71,7 @@ public class TileMETransferDrive extends AENetworkInvTile implements ICellContai
     }
 
     private final AppEngInternalInventory cells = new ProtectedCellInventory();
+    private final int[] occupiedSlotsByGroup = new int[DriveSlotLayout.GROUP_COUNT];
     private final MEInventoryHandler<?>[] handlersBySlot = new MEInventoryHandler<?>[DriveSlotLayout.TOTAL_SLOTS];
     private final Map<IAEStackType<?>, List<IMEInventoryHandler>> cellsByType = new IdentityHashMap<>();
     private final BaseActionSource actionSource = new MachineSource(this);
@@ -171,6 +172,21 @@ public class TileMETransferDrive extends AENetworkInvTile implements ICellContai
         return this.cells;
     }
 
+    /** Physical slot occupancy for server-side transfer scheduling. */
+    public boolean hasTransferCells(final int group) {
+        return this.occupiedSlotsByGroup[group] != 0;
+    }
+
+    private void updateCellOccupancy(final int slot, final boolean occupied) {
+        final int group = DriveSlotLayout.group(slot);
+        final int bit = 1 << DriveSlotLayout.indexInGroup(slot);
+        if (occupied) {
+            this.occupiedSlotsByGroup[group] |= bit;
+        } else {
+            this.occupiedSlotsByGroup[group] &= ~bit;
+        }
+    }
+
     @Override
     public int getInventoryStackLimit() {
         return 1;
@@ -209,6 +225,10 @@ public class TileMETransferDrive extends AENetworkInvTile implements ICellContai
             return;
         }
 
+        if (inventory == this.cells) {
+            // AE reports deltas, which can both be null when it replaces a stack with an identical one.
+            this.updateCellOccupancy(slot, inventory.getStackInSlot(slot) != null);
+        }
         this.handlersCached = false;
         if (this.worldObj != null && !this.worldObj.isRemote) {
             this.markDirty();
@@ -412,6 +432,7 @@ public class TileMETransferDrive extends AENetworkInvTile implements ICellContai
             this.quarantinedCells = loaded.quarantine;
             for (int slot = 0; slot < loaded.cells.length; slot++) {
                 this.cells.setInventorySlotContents(slot, loaded.cells[slot]);
+                this.updateCellOccupancy(slot, loaded.cells[slot] != null);
             }
             this.handlersCached = false;
         } finally {

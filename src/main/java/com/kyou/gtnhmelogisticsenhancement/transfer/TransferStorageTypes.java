@@ -16,17 +16,21 @@ public final class TransferStorageTypes {
 
     /** The registry lookup is supplied separately so policy tests do not bootstrap Forge's native stack singletons. */
     static long batchLimit(final IAEStackType<?> type, final Function<String, IAEStackType<?>> registered) {
-        if (type == null || registered.apply(type.getId()) != type) {
+        if (type == null) {
             return 0;
         }
-        switch (type.getId()) {
+        final String id = type.getId();
+        if (id == null) {
+            return 0;
+        }
+        switch (id) {
             case "item":
             case "fluid":
                 // Not a throughput quota: external vanilla container bridges cannot represent larger offers safely.
-                return TransferEnergy.MAX_AMOUNT;
+                return registered.apply(id) == type ? TransferEnergy.MAX_AMOUNT : 0;
             case "essentia":
                 // ThE 1.7.68-GTNH: native aspect units, one unit per AE energy operation.
-                return type.getAmountPerUnit() == 1 ? TransferEnergy.MAX_AMOUNT : 0;
+                return registered.apply(id) == type && type.getAmountPerUnit() == 1 ? TransferEnergy.MAX_AMOUNT : 0;
             default:
                 return 0;
         }

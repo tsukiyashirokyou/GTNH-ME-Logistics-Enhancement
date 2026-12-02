@@ -42,6 +42,7 @@ import appeng.util.IterationCounter;
 public final class AETransferController {
 
     private static final int TARGETS_PER_TICK = 4;
+    private static final int GRAPH_TTL_TICKS = 20;
     private final TileMETransferDrive tile;
     private final BaseActionSource actionSource;
     private final GroupTransferSchedule schedule = new GroupTransferSchedule();
@@ -69,9 +70,10 @@ public final class AETransferController {
     private String status = "idle";
     private long routingRevision;
     private long witnessRevision;
-    private RouteGraph<IGrid> graph;
-    private IAEStackType<?> graphType;
-    private int graphAge;
+    // One proof per type covers all eligible groups in the current cycle.
+    private final Map<IAEStackType<?>, GraphProof> graphProofs = new IdentityHashMap<>(3);
+    private GraphProof graphProof;
+    private long ticks;
     private boolean blockedByCycle;
     private final Map<UUID, RoutingCycle.Status> lastTargetStatuses = new HashMap<>();
 
@@ -88,14 +90,7 @@ public final class AETransferController {
         }
         this.ticking = true;
         try {
-            if (this.graph != null && this.graph.isComplete()) {
-                this.graphAge++;
-            }
-            for (final GroupCursor cursor : this.groupCursors) {
-                if (cursor != null && cursor.graph != null && cursor.graph.isComplete()) {
-                    cursor.graphAge++;
-                }
-            }
+            this.ticks++;
             if (this.tile.hasCellInventoryQuarantine()) {
                 this.stop("invalid_cell_inventory");
                 return;
@@ -134,8 +129,7 @@ public final class AETransferController {
                     return;
                 }
                 this.active = true;
-                this.cycle = null;
-                this.graph = null;
+                this.clearRoutingCycle();
             }
             TransferScheduler.enqueue(this.scheduledWork);
         } catch (final RuntimeException failure) {
@@ -260,7 +254,8 @@ public final class AETransferController {
                 }
                 this.unexpectedReturn = null;
                 this.blockedByCycle = false;
-                final long delivered = this.routed
+                final RoutedTransfer<IAEStack<?>, IGrid> route = this.routed;
+                final long delivered = route
                     .step(TransferStorageTypes.batchLimit(type), this.transaction, this.source(identity), target -> {
                         this.transactionTargetId = target.getBinding()
                             .getId();
@@ -278,11 +273,15 @@ public final class AETransferController {
                         this.tile.zCoord);
                     break;
                 }
-                if (!this.cycle.isTopologyValid()) {
+                // A synchronous AE callback can suspend the drive during step().
+                if (!this.active || this.routed != route) {
+                    break;
+                }
+                if (route.isIsolated()) {
                     this.stop("topology_changed_waiting_next_cycle");
                     break;
                 }
-                if (this.routed.isFinished()) {
+                if (route.isFinished()) {
                     this.candidate = null;
                     this.routed = null;
                 }
@@ -330,12 +329,7 @@ public final class AETransferController {
     }
 
     private boolean hasTransferCells(final int group) {
-        if (!this.isTransferGroupEnabled(group)) return false;
-        final int first = DriveSlotLayout.slot(group, 0);
-        for (int slot = first; slot < first + DriveSlotLayout.SLOTS_PER_GROUP; slot++) {
-            if (this.tile.getStackInSlot(slot) != null) return true;
-        }
-        return false;
+        return this.isTransferGroupEnabled(group) && this.tile.hasTransferCells(group);
     }
 
     private void openNextSlot() {
@@ -346,8 +340,7 @@ public final class AETransferController {
             this.active = this.schedule.hasReadyGroup();
             this.finishSlot();
             if (!this.active) {
-                this.cycle = null;
-                this.graph = null;
+                this.clearRoutingCycle();
             }
             this.status = "cycle_complete";
             return;
@@ -445,17 +438,18 @@ public final class AETransferController {
     private TransferTransaction.Destination destination(final IAEStack<?> identity,
         final RoutingCycle.Target<IGrid> target) {
         final RoutingCycle<IGrid> currentCycle = this.cycle;
-        this.blockedByCycle = this.graph != null && this.graph.blocks(target.getGrid());
+        final GraphProof proof = this.graphProof;
+        this.blockedByCycle = proof != null && proof.graph.blocks(target.getGrid());
         return new GridStorageDestination(
             identity,
             this.tile,
             this.actionSource,
-            () -> this.cycle == currentCycle && currentCycle.isTopologyValid()
-                && target.isAvailable()
-                && this.graph != null
-                && this.graph.isComplete()
-                && this.graph.sameGeneration()
-                && !this.graph.blocks(target.getGrid())
+            () -> this.cycle == currentCycle && currentCycle.canUse(target)
+                && proof != null
+                && this.graphProof == proof
+                && proof.graph.isComplete()
+                && proof.graph.sameGeneration()
+                && !proof.graph.blocks(target.getGrid())
                     ? target.getGrid()
                         .<IStorageGrid>getCache(IStorageGrid.class)
                         .getMEMonitor(identity.getStackType())
@@ -589,22 +583,17 @@ public final class AETransferController {
             return null;
         }
         final IGridNode node = targetTile.getGridNode(ForgeDirection.UNKNOWN);
-        if (node == null || node.getGrid() == null) {
+        final IGrid grid = node == null ? null : node.getGrid();
+        if (grid == null) {
             return null;
         }
-        final IGrid grid = node.getGrid();
         return new RoutingCycle.Endpoint<>(
             grid,
             () -> this.loaded(target) && !targetTile.isInvalid()
                 && this.tile.getWorldObj()
                     .getTileEntity(target.getX(), target.getY(), target.getZ()) == targetTile
                 && targetTile.getGridNode(ForgeDirection.UNKNOWN) == node ? node.getGrid() : null,
-            () -> this.loaded(target) && !targetTile.isInvalid()
-                && node.isActive()
-                && this.tile.getWorldObj()
-                    .getTileEntity(target.getX(), target.getY(), target.getZ()) == targetTile
-                && targetTile.getGridNode(ForgeDirection.UNKNOWN) == node
-                && this.canInject(grid));
+            () -> node.isActive() && this.canInject(grid));
     }
 
     private boolean canInject(final IGrid grid) {
@@ -668,9 +657,6 @@ public final class AETransferController {
         this.types = cursor == null ? null : cursor.types;
         this.candidate = cursor == null ? null : cursor.candidate;
         this.routed = cursor == null ? null : cursor.routed;
-        this.graph = cursor == null ? null : cursor.graph;
-        this.graphType = cursor == null ? null : cursor.graphType;
-        this.graphAge = cursor == null ? 0 : cursor.graphAge;
     }
 
     private void saveGroupCursor() {
@@ -683,9 +669,6 @@ public final class AETransferController {
         cursor.types = this.types;
         cursor.candidate = this.candidate;
         cursor.routed = this.routed;
-        cursor.graph = this.graph;
-        cursor.graphType = this.graphType;
-        cursor.graphAge = this.graphAge;
         this.groupCursors[this.currentGroup] = cursor;
     }
 
@@ -699,9 +682,6 @@ public final class AETransferController {
         private Iterator<?> types;
         private IAEStack candidate;
         private RoutedTransfer<IAEStack<?>, IGrid> routed;
-        private RouteGraph<IGrid> graph;
-        private IAEStackType<?> graphType;
-        private int graphAge;
     }
 
     private void stop(final String reason) {
@@ -716,8 +696,7 @@ public final class AETransferController {
         for (int group = 0; group < this.groupCursors.length; group++) {
             this.groupCursors[group] = null;
         }
-        this.graph = null;
-        this.cycle = null;
+        this.clearRoutingCycle();
         if (!this.transaction.isPending()) {
             this.finishSlot();
         } else {
@@ -734,7 +713,6 @@ public final class AETransferController {
 
     public void suspend() {
         this.topologyChanged();
-        this.cycle = null;
         this.stop("suspended");
     }
 
@@ -786,11 +764,12 @@ public final class AETransferController {
     }
 
     public RoutingCycle.Status getTargetStatus(final UUID id) {
-        if (this.graph != null && this.graph.isComplete()
-            && this.graph.sameGeneration()
-            && this.graphAge < 20
+        final GraphProof proof = this.graphProof;
+        if (proof != null && proof.graph.isComplete()
+            && proof.graph.sameGeneration()
+            && this.ticks - proof.completedAt < GRAPH_TTL_TICKS
             && this.cycle != null
-            && this.graph.blocks(this.cycle.getResolvedGrid(id))) {
+            && proof.graph.blocks(this.cycle.getResolvedGrid(id))) {
             return RoutingCycle.Status.CYCLE_BLOCKED;
         }
         return this.cycle == null ? this.lastTargetStatuses.getOrDefault(id, RoutingCycle.Status.UNVALIDATED)
@@ -840,7 +819,6 @@ public final class AETransferController {
         this.routingRevision++;
         this.topologyChanged();
         this.stop("routing_changed");
-        this.cycle = null;
         this.tile.markDirty();
     }
 
@@ -864,8 +842,7 @@ public final class AETransferController {
         this.active = !this.registry.isEmpty() && this.schedule.hasReadyGroup();
         if (!this.active) {
             TransferScheduler.remove(this.scheduledWork);
-            this.cycle = null;
-            this.graph = null;
+            this.clearRoutingCycle();
         }
         this.tile.markDirty();
     }
@@ -920,7 +897,6 @@ public final class AETransferController {
         this.routingRevision++;
         this.topologyChanged();
         this.registry = new TargetRegistry();
-        this.cycle = null;
         this.quarantinedRouting = null;
         if (data.hasKey("invalidTransferRouting")) {
             this.quarantinedRouting = new NBTTagCompound();
@@ -955,8 +931,15 @@ public final class AETransferController {
     /** Invalidate this device's proofs; unrelated drives must not invalidate one another globally. */
     public void topologyChanged() {
         this.witnessRevision++;
-        this.graph = null;
+        this.graphProof = null;
+        this.graphProofs.clear();
         this.lastTargetStatuses.clear();
+    }
+
+    private void clearRoutingCycle() {
+        this.cycle = null;
+        this.graphProof = null;
+        this.graphProofs.clear();
     }
 
     public long getConfigurationRevision() {
@@ -1001,82 +984,115 @@ public final class AETransferController {
 
     private boolean prepareGraph() {
         final IAEStackType<?> transferType = this.sourceInventory.getStackType();
-        if (this.graphType != transferType) {
-            this.graph = null;
+        final RoutingCycle<IGrid> currentCycle = this.cycle;
+        final long generation = this.witnessRevision;
+        GraphProof proof = this.graphProofs.get(transferType);
+        if (proof != null && (!proof.graph.sameGeneration() || proof.graph.isComplete()
+            && (this.ticks - proof.completedAt >= GRAPH_TTL_TICKS || !proof.graph.isFresh()))) {
+            this.graphProofs.remove(transferType);
+            if (this.graphProof == proof) this.graphProof = null;
+            proof = null;
         }
-        if (this.graph != null && (!this.graph.sameGeneration()
-            || this.graph.isComplete() && (this.graphAge >= 20 || !this.graph.isFresh()))) {
-            this.graph = null;
+        if (this.cycle != currentCycle || this.witnessRevision != generation) {
+            return false;
         }
-        if (this.graph == null) {
-            final List<RouteGraph.Link<IGrid>> roots = new ArrayList<>();
-            final IdentityHashMap<IGrid, Boolean> seen = new IdentityHashMap<>();
-            final boolean[] eligible = this.transferableGroups(transferType);
-            for (int group = 0; group < DriveSlotLayout.GROUP_COUNT; group++) {
-                if (!eligible[group]) {
-                    continue;
-                }
-                for (final RoutingCycle.Target<IGrid> target : this.cycle.targetsForGroup(group)) {
-                    if (seen.put(target.getGrid(), Boolean.TRUE) == null && target.isAvailable()) {
-                        roots.add(new RouteGraph.Link<>(target.getGrid(), target::isAvailable));
-                    }
-                }
-            }
-            this.graph = new RouteGraph<>(this.sourceGrid(), roots, new RouteGraph.Topology<IGrid>() {
-
-                @Override
-                public long generation() {
-                    return witnessRevision;
-                }
-
-                @Override
-                public Iterator<RouteGraph.Device<IGrid>> devices(final IGrid grid) {
-                    final Iterator<IGridNode> nodes = grid.getMachines(TileMETransferDrive.class)
-                        .iterator();
-                    return new Iterator<RouteGraph.Device<IGrid>>() {
-
-                        @Override
-                        public boolean hasNext() {
-                            return nodes.hasNext();
-                        }
-
-                        @Override
-                        public RouteGraph.Device<IGrid> next() {
-                            return ((TileMETransferDrive) nodes.next()
-                                .getMachine()).getTransferRoutingWitness(transferType);
-                        }
-                    };
-                }
-            });
-            this.graphAge = 0;
-            this.graphType = transferType;
-        }
-        if (!this.graph.isComplete()) {
-            this.graph.step(TARGETS_PER_TICK);
-            this.status = "checking_route_cycles";
-            if (this.graph.isComplete()) {
-                this.lastTargetStatuses.clear();
-                for (final TransferTarget target : this.registry.getTargets()) {
-                    this.lastTargetStatuses.put(
-                        target.getId(),
-                        this.graph.blocks(this.cycle.getResolvedGrid(target.getId()))
-                            ? RoutingCycle.Status.CYCLE_BLOCKED
-                            : this.cycle.getStatus(target.getId()));
-                }
-            }
-            if (this.graph.isLimited()) {
-                this.stop("cycle_check_limit");
+        if (proof == null) {
+            final IGrid source = this.sourceGrid();
+            if (source == null) {
                 return false;
             }
-            // A device may wait over 20 world ticks for the next slice. Use a newly completed proof now, after
-            // validation.
-            if (this.graph.isComplete() && !this.graph.isFresh()) {
-                this.graph = null;
+            proof = new GraphProof(this.buildGraph(transferType, currentCycle, source));
+            if (this.cycle != currentCycle || this.witnessRevision != generation) {
                 return false;
             }
-            return this.graph.isComplete();
+            this.graphProofs.put(transferType, proof);
+        }
+        this.graphProof = proof;
+        final RouteGraph<IGrid> graph = proof.graph;
+        if (graph.isComplete()) {
+            return true;
+        }
+        graph.step(TARGETS_PER_TICK);
+        if (this.graphProof != proof) {
+            return false;
+        }
+        this.status = "checking_route_cycles";
+        if (graph.isLimited()) {
+            this.stop("cycle_check_limit");
+            return false;
+        }
+        if (!graph.isComplete()) {
+            return false;
+        }
+        // Start the freshness window when the incremental proof is complete.
+        if (!graph.isFresh() || this.graphProof != proof) {
+            this.graphProofs.remove(transferType);
+            this.graphProof = null;
+            return false;
+        }
+        proof.completedAt = this.ticks;
+        this.lastTargetStatuses.clear();
+        for (final TransferTarget target : this.registry.getTargets()) {
+            this.lastTargetStatuses.put(
+                target.getId(),
+                graph.blocks(currentCycle.getResolvedGrid(target.getId())) ? RoutingCycle.Status.CYCLE_BLOCKED
+                    : currentCycle.getStatus(target.getId()));
         }
         return true;
+    }
+
+    private RouteGraph<IGrid> buildGraph(final IAEStackType<?> transferType, final RoutingCycle<IGrid> currentCycle,
+        final IGrid source) {
+        final List<RouteGraph.Link<IGrid>> roots = new ArrayList<>();
+        final IdentityHashMap<IGrid, Boolean> seen = new IdentityHashMap<>();
+        final boolean[] eligible = this.transferableGroups(transferType);
+        for (int group = 0; group < DriveSlotLayout.GROUP_COUNT; group++) {
+            if (!eligible[group]) {
+                continue;
+            }
+            for (final RoutingCycle.Target<IGrid> target : currentCycle.targetsForGroup(group)) {
+                // This target can recover before the next proof expires, so include its grid even if it is offline now.
+                if (seen.put(target.getGrid(), Boolean.TRUE) == null) {
+                    roots.add(new RouteGraph.Link<>(target.getGrid(), target::isOnOriginalGrid));
+                }
+            }
+        }
+        return new RouteGraph<>(source, roots, new RouteGraph.Topology<IGrid>() {
+
+            @Override
+            public long generation() {
+                return witnessRevision;
+            }
+
+            @Override
+            public Iterator<RouteGraph.Device<IGrid>> devices(final IGrid grid) {
+                final Iterator<IGridNode> nodes = grid.getMachines(TileMETransferDrive.class)
+                    .iterator();
+                return new Iterator<RouteGraph.Device<IGrid>>() {
+
+                    @Override
+                    public boolean hasNext() {
+                        return nodes.hasNext();
+                    }
+
+                    @Override
+                    public RouteGraph.Device<IGrid> next() {
+                        return ((TileMETransferDrive) nodes.next()
+                            .getMachine()).getTransferRoutingWitness(transferType);
+                    }
+                };
+            }
+        });
+    }
+
+    private static final class GraphProof {
+
+        private final RouteGraph<IGrid> graph;
+        private long completedAt;
+
+        GraphProof(final RouteGraph<IGrid> graph) {
+            this.graph = graph;
+        }
     }
 
     private boolean[] transferableGroups(final IAEStackType<?> type) {
@@ -1085,7 +1101,7 @@ public final class AETransferController {
             return groups;
         }
         for (int group = 0; group < DriveSlotLayout.GROUP_COUNT; group++) {
-            if (!this.isTransferGroupEnabled(group)) continue;
+            if (!this.hasTransferCells(group)) continue;
             final int first = DriveSlotLayout.slot(group, 0);
             for (int slot = first; slot < first + DriveSlotLayout.SLOTS_PER_GROUP; slot++) {
                 if (this.tile.getStackInSlot(slot) == null) continue;

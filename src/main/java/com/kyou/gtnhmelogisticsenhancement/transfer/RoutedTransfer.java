@@ -1,6 +1,5 @@
 package com.kyou.gtnhmelogisticsenhancement.transfer;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
@@ -21,7 +20,7 @@ public final class RoutedTransfer<K, G> {
         }
         this.key = key;
         this.remaining = amount;
-        this.targets = new ArrayList<>(cycle.targetsForGroup(group));
+        this.targets = cycle.targetsForGroup(group);
         this.topologyValid = cycle::isTopologyValid;
     }
 
@@ -68,6 +67,10 @@ public final class RoutedTransfer<K, G> {
 
     public boolean isFinished() {
         return !this.isolated && (this.remaining == 0 || this.next >= this.targets.size());
+    }
+
+    boolean isIsolated() {
+        return this.isolated;
     }
 
     public long getRemaining() {

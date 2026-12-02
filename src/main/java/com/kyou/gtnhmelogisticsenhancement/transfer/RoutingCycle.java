@@ -64,6 +64,10 @@ public final class RoutingCycle<G> {
             return this.endpoint.getGrid();
         }
 
+        boolean isOnOriginalGrid() {
+            return this.endpoint.currentGrid.get() == this.getGrid();
+        }
+
         public boolean isAvailable() {
             return this.endpoint.isAvailable();
         }
@@ -117,15 +121,26 @@ public final class RoutingCycle<G> {
 
     /** Cached node identities only; never enumerate target inventory or persist a grid/hash code. */
     public boolean isTopologyValid() {
+        return this.isTopologyValid(null);
+    }
+
+    private boolean isTopologyValid(final Target<G> selected) {
         if (this.originalSourceGrid == null || this.sourceGrid.get() != this.originalSourceGrid) {
             return false;
         }
         for (final Target<G> target : this.resolved.values()) {
-            if (target.endpoint.currentGrid.get() != target.getGrid()) {
+            if (target != selected && !target.isOnOriginalGrid()) {
                 return false;
             }
         }
         return true;
+    }
+
+    boolean canUse(final Target<G> target) {
+        final UUID id = target.getBinding()
+            .getId();
+        // Validate the chosen destination last, after the other world and grid queries.
+        return this.resolved.get(id) == target && this.isTopologyValid(target) && target.isAvailable();
     }
 
     public List<Target<G>> targetsForGroup(final int group) {

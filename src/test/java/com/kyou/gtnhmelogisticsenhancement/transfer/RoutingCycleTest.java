@@ -8,6 +8,7 @@ import static org.junit.Assert.assertTrue;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -19,6 +20,53 @@ public class RoutingCycleTest {
     private final AtomicReference<Object> source = new AtomicReference<>(new Object());
     private final Map<UUID, AtomicReference<Object>> grids = new HashMap<>();
     private final AtomicInteger lookups = new AtomicInteger();
+
+    @Test
+    public void destinationGuardChecksEachGridOnceAndStillReadsCurrentPermission() {
+        for (int i = 0; i < TargetRegistry.MAX_TARGETS; i++) {
+            this.add(new Object(), 0);
+        }
+        this.registry.setRoute(0, TargetRegistry.Route.automatic());
+        final AtomicInteger identityChecks = new AtomicInteger();
+        final AtomicBoolean permitted = new AtomicBoolean(true);
+        final AtomicReference<Runnable> onOtherLookup = new AtomicReference<>(() -> {});
+        final RoutingCycle<Object> cycle = new RoutingCycle<>(this.registry, this.source::get, binding -> {
+            final AtomicReference<Object> current = this.grids.get(binding.getId());
+            return new RoutingCycle.Endpoint<>(current.get(), () -> {
+                identityChecks.incrementAndGet();
+                if (binding.getX() == 1) {
+                    onOtherLookup.get()
+                        .run();
+                }
+                return current.get();
+            }, permitted::get);
+        });
+        cycle.prepare(TargetRegistry.MAX_TARGETS);
+        final RoutingCycle.Target<Object> target = cycle.targetsForGroup(0)
+            .get(0);
+        identityChecks.set(0);
+        assertTrue(cycle.isTopologyValid() && target.isAvailable());
+        assertEquals(TargetRegistry.MAX_TARGETS + 1, identityChecks.get());
+        identityChecks.set(0);
+        assertTrue(cycle.canUse(target));
+        assertEquals(TargetRegistry.MAX_TARGETS, identityChecks.get());
+        permitted.set(false);
+        assertFalse(cycle.canUse(target));
+        permitted.set(true);
+        final RoutingCycle.Target<Object> other = cycle.targetsForGroup(0)
+            .get(1);
+        final AtomicReference<Object> selectedGrid = this.grids.get(
+            target.getBinding()
+                .getId());
+        final AtomicReference<Object> otherGrid = this.grids.get(
+            other.getBinding()
+                .getId());
+        otherGrid.set(target.getGrid());
+        assertFalse(cycle.canUse(target));
+        otherGrid.set(other.getGrid());
+        onOtherLookup.set(() -> selectedGrid.set(other.getGrid()));
+        assertFalse(cycle.canUse(target));
+    }
 
     @Test
     public void duplicateInterfacesCreateOneRuntimeDestinationWithoutErasingBindings() {
