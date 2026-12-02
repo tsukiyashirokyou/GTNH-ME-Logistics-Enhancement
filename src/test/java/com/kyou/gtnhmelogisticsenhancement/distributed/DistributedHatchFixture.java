@@ -1470,7 +1470,10 @@ public class DistributedHatchFixture {
         while (!pending.isEmpty()) {
             final com.cleanroommc.modularui.api.widget.IWidget widget = pending.removeFirst();
             if (widget instanceof com.cleanroommc.modularui.widgets.slot.ItemSlot) cardSlots++;
-            if (widget.getClass() == com.cleanroommc.modularui.widget.Widget.class) readOnly++;
+            if (widget.getName() != null && widget.getName().startsWith("stock_")) {
+                assertEquals(com.cleanroommc.modularui.widget.Widget.class, widget.getClass());
+                readOnly++;
+            }
             if (widget.getClass()
                 .getName()
                 .contains("FluidSlot")) tanks++;

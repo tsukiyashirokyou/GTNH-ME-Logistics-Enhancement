@@ -12,6 +12,7 @@ import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.value.IIntValue;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
+import com.kyou.gtnhmelogisticsenhancement.gui.MachineGuiTheme;
 
 import gregtech.api.enums.ItemList;
 import gregtech.api.modularui2.GTGuis;
@@ -27,8 +28,12 @@ final class MEEnergyMonitorColorSelector {
     static ButtonWidget<?> button(final ModularPanel parent, final IIntValue<?> color) {
         // The palette has no synced widgets. Only the existing, guarded main-panel filter is changed.
         final IPanelHandler picker = IPanelHandler.simple(parent, (panel, player) -> popup(color), true);
-        return new ButtonWidget<>().name("meEnergyColorSelector")
-            .overlay(IKey.dynamic(() -> StatCollector.translateToLocal(PREFIX + "color." + color.getIntValue())))
+        return MachineGuiTheme.button()
+            .name("meEnergyColorSelector")
+            .overlay(
+                IKey.dynamic(() -> StatCollector.translateToLocal(PREFIX + "color." + color.getIntValue()) + "  +")
+                    .color(MachineGuiTheme.TEXT)
+                    .shadow(false))
             .tooltipBuilder(tooltip -> tooltip.add(StatCollector.translateToLocal(PREFIX + "select_color")))
             .onMousePressed(mouseButton -> {
                 if (mouseButton != 0) return false;

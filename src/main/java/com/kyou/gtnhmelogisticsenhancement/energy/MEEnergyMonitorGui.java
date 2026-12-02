@@ -1,9 +1,5 @@
 package com.kyou.gtnhmelogisticsenhancement.energy;
 
-import java.math.BigDecimal;
-import java.math.BigInteger;
-import java.math.RoundingMode;
-
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
@@ -20,10 +16,13 @@ import com.cleanroommc.modularui.factory.GuiManager;
 import com.cleanroommc.modularui.factory.PosGuiData;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.UISettings;
+import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.sync.IntSyncValue;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.value.sync.StringSyncValue;
 import com.kyou.gtnhmelogisticsenhancement.GTNHMELogisticsEnhancementMod;
+import com.kyou.gtnhmelogisticsenhancement.gui.CompactAmount;
+import com.kyou.gtnhmelogisticsenhancement.gui.MachineGuiTheme;
 
 import appeng.api.config.SecurityPermissions;
 import appeng.api.networking.IGrid;
@@ -172,24 +171,23 @@ public final class MEEnergyMonitorGui extends AbstractUIFactory<PosGuiData> {
             return monitor.updating() ? 2 : 3;
         });
         sync.syncValue("status", status);
-        final ModularPanel panel = ModularPanel.defaultPanel("meEUMonitor", 388, 210);
-        panel.child(
-            IKey.lang(PREFIX + "name")
-                .asWidget()
-                .pos(8, 6));
+        final ModularPanel panel = MachineGuiTheme.panel("meEUMonitor", 274, 162, IKey.lang(PREFIX + "name"));
         panel.child(
             MEEnergyMonitorColorSelector.button(panel, color)
-                .size(370, 18)
-                .pos(8, 22));
+                .size(120, 17)
+                .pos(8, 26));
         panel.child(
-            IKey.dynamic(
-                () -> text(
-                    status.getIntValue() == 0 ? "warming"
-                        : status.getIntValue() == 1 ? "no_sample" : status.getIntValue() == 2 ? "pending" : "ready"))
-                .asWidget()
-                .pos(8, 44)
-                .scale(0.7f)
-                .maxWidth(370));
+            MachineGuiTheme
+                .label(
+                    IKey.dynamic(
+                        () -> text(
+                            status.getIntValue() == 0 ? "warming"
+                                : status.getIntValue() == 1 ? "no_sample"
+                                    : status.getIntValue() == 2 ? "pending" : "ready")),
+                    MachineGuiTheme.MUTED)
+                .alignment(Alignment.CenterRight)
+                .size(133, 17)
+                .pos(133, 26));
         final StringSyncValue value = new StringSyncValue(() -> {
             final MEEnergyMonitor monitor = session == null ? null : session.monitor();
             return monitor == null ? "" : monitor.encodedRow(selection[0]);
@@ -197,36 +195,39 @@ public final class MEEnergyMonitorGui extends AbstractUIFactory<PosGuiData> {
         sync.syncValue("group", value);
         for (int section = 0; section < 3; section++) {
             final int metric = section;
+            final int y = metric == 0 ? 48 : 91 + (metric - 1) * 33;
+            panel.child(MachineGuiTheme.surface(8, y, 258, metric == 0 ? 40 : 30, MachineGuiTheme.SURFACE));
             panel.child(
-                IKey.lang(PREFIX + "heading." + metric)
-                    .asWidget()
-                    .pos(8, 59 + metric * 40)
-                    .scale(0.7f)
-                    .maxWidth(370));
+                MachineGuiTheme.label(IKey.lang(PREFIX + "heading." + metric), MachineGuiTheme.MUTED)
+                    .pos(13, y + 4));
             final Display display = new Display();
             panel.child(
-                IKey.dynamic(() -> display.line(value.getStringValue(), metric))
-                    .asWidget()
-                    .pos(8, 74 + metric * 40)
-                    .scale(0.72f)
-                    .maxWidth(370)
+                MachineGuiTheme
+                    .label(IKey.dynamic(() -> display.line(value.getStringValue(), metric)), MachineGuiTheme.TEXT)
+                    .pos(13, y + 17)
+                    .maxWidth(247)
                     .tooltipDynamic(tooltip -> {
                         final MEEnergyMonitorRow row = display.read(value.getStringValue());
-                        tooltip.addLine(text("note"));
-                        tooltip.addLine(
-                            text("counts", row.onlineSources(), row.sources(), row.onlineTargets(), row.targets()));
-                        for (int amount = 0; amount < 9; amount++) tooltip.addLine(
-                            text(
-                                "amount." + amount,
-                                row.amount(amount)
-                                    .toString()));
-                        tooltip.addLine(
-                            text(
-                                "loss",
-                                row.amount(7)
-                                    .subtract(row.amount(8))
-                                    .toString()));
+                        final int start = metric == 0 ? 7 : metric == 1 ? 0 : 4;
+                        final int end = metric == 0 ? 9 : metric == 1 ? 4 : 7;
+                        for (int amount = start; amount < end; amount++)
+                            tooltip.addLine(text("amount." + amount, row.amount(amount)));
+                        if (metric == 0) {
+                            tooltip.addLine(
+                                text(
+                                    "loss",
+                                    row.amount(7)
+                                        .subtract(row.amount(8))));
+                            tooltip.addLine(text("note"));
+                        }
                     }));
+            if (metric == 0) panel.child(MachineGuiTheme.label(IKey.dynamic(() -> {
+                final MEEnergyMonitorRow row = display.read(value.getStringValue());
+                return text("counts", row.onlineSources(), row.sources(), row.onlineTargets(), row.targets());
+            }), MachineGuiTheme.MUTED)
+                .pos(13, y + 28)
+                .scale(0.8f)
+                .maxWidth(247));
         }
         return panel;
     }
@@ -234,37 +235,23 @@ public final class MEEnergyMonitorGui extends AbstractUIFactory<PosGuiData> {
     private static String line(final MEEnergyMonitorRow row, final int page) {
         if (page == 1) return text(
             "row.stock",
-            compact(row.amount(0), 1),
-            compact(row.amount(1), 1),
-            compact(row.amount(2), 1),
-            compact(row.amount(3), 1));
-        if (page == 2)
-            return text("row.limit", compact(row.amount(4), 1), compact(row.amount(5), 1), compact(row.amount(6), 1));
+            CompactAmount.format(row.amount(0), 1),
+            CompactAmount.format(row.amount(1), 1),
+            CompactAmount.format(row.amount(2), 1),
+            CompactAmount.format(row.amount(3), 1));
+        if (page == 2) return text(
+            "row.limit",
+            CompactAmount.format(row.amount(4), 1),
+            CompactAmount.format(row.amount(5), 1),
+            CompactAmount.format(row.amount(6), 1));
         return text(
             "row.flow",
-            row.onlineSources(),
-            row.sources(),
-            row.onlineTargets(),
-            row.targets(),
-            compact(row.amount(7), 20),
-            compact(row.amount(8), 20),
-            compact(
+            CompactAmount.format(row.amount(7), 20),
+            CompactAmount.format(row.amount(8), 20),
+            CompactAmount.format(
                 row.amount(7)
                     .subtract(row.amount(8)),
                 20));
-    }
-
-    static String compact(final BigInteger value, final int divisor) {
-        BigDecimal number = new BigDecimal(value).divide(BigDecimal.valueOf(divisor), 2, RoundingMode.HALF_UP);
-        final String[] units = { "", "k", "M", "G", "T", "P", "E", "Z", "Y", "R", "Q" };
-        int unit = 0;
-        while (number.compareTo(BigDecimal.valueOf(1000)) >= 0 && unit < units.length - 1) {
-            number = number.movePointLeft(3);
-            unit++;
-        }
-        return number.setScale(2, RoundingMode.HALF_UP)
-            .stripTrailingZeros()
-            .toPlainString() + units[unit];
     }
 
     private static String text(final String key, final Object... args) {

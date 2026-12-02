@@ -3,9 +3,12 @@ package com.kyou.gtnhmelogisticsenhancement.energy;
 import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.UISettings;
+import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.sync.IntSyncValue;
 import com.cleanroommc.modularui.value.sync.LongSyncValue;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
+import com.kyou.gtnhmelogisticsenhancement.gui.CompactAmount;
+import com.kyou.gtnhmelogisticsenhancement.gui.MachineGuiTheme;
 
 /** Read-only, server-to-client values; sampled only while a viewer has this panel open. */
 public final class MEEnergyGui {
@@ -33,54 +36,67 @@ public final class MEEnergyGui {
         sync.syncValue("faces", faces);
         sync.syncValue("fault", fault);
         final MEEnergySpec spec = host.spec();
-        final ModularPanel panel = ModularPanel.defaultPanel("meEU", 286, 146);
-        panel.child(
+        final ModularPanel panel = MachineGuiTheme.panel(
+            "meEU",
+            232,
+            113,
             IKey.lang(
                 "gtnhmelogisticsenhancement.energy."
-                    + (spec.role() == MEEnergySpec.Role.ENERGY ? "energy_name" : "dynamo_name"))
-                .asWidget()
-                .pos(8, 6));
+                    + (spec.role() == MEEnergySpec.Role.ENERGY ? "energy_name" : "dynamo_name")));
+        panel.child(MachineGuiTheme.surface(8, 26, 216, 38, MachineGuiTheme.SURFACE));
         panel.child(
-            IKey.dynamic(() -> MEEnergyPresentation.text("spec", spec.tierName(), spec.voltage(), spec.amperage()))
-                .asWidget()
-                .pos(8, 24)
-                .scale(0.8f));
+            MachineGuiTheme
+                .label(
+                    IKey.str(
+                        MEEnergyPresentation
+                            .text("spec", spec.tierName(), CompactAmount.format(spec.voltage()), spec.amperage())),
+                    MachineGuiTheme.MUTED)
+                .pos(13, 34));
+        final String capacity = CompactAmount.format(spec.capacity());
         panel.child(
-            IKey.dynamic(() -> MEEnergyPresentation.text("stock", stored.getLongValue(), spec.capacity()))
-                .asWidget()
-                .pos(8, 40)
-                .scale(0.7f)
-                .maxWidth(270)
-                .addTooltipLine(MEEnergyPresentation.text("offline_note"))
-                .addTooltipLine(MEEnergyPresentation.text("removal_note")));
+            MachineGuiTheme
+                .label(
+                    IKey.dynamic(
+                        () -> MEEnergyPresentation
+                            .text("stock", CompactAmount.format(stored.getLongValue()), capacity)),
+                    MachineGuiTheme.TEXT)
+                .pos(13, 49)
+                .tooltipDynamic(tooltip -> {
+                    tooltip.addLine(MEEnergyPresentation.text("stock", stored.getLongValue(), spec.capacity()));
+                    tooltip.addLine(MEEnergyPresentation.text("offline_note"));
+                    tooltip.addLine(MEEnergyPresentation.text("removal_note"));
+                }));
+        panel.child(MachineGuiTheme.surface(8, 68, 216, 37, MachineGuiTheme.INSET));
+        panel
+            .child(
+                MachineGuiTheme
+                    .label(
+                        IKey.dynamic(
+                            () -> MEEnergyPresentation
+                                .text("color", MEEnergyPresentation.colorName(color.getIntValue()))),
+                        MachineGuiTheme.TEXT)
+                    .pos(13, 74)
+                    .addTooltipLine(MEEnergyPresentation.text("paint_note")));
         panel.child(
-            IKey.dynamic(
-                () -> MEEnergyPresentation
-                    .text("network", MEEnergyPresentation.text("network." + network.getIntValue())))
-                .asWidget()
-                .pos(8, 56));
-        panel.child(
-            IKey.dynamic(() -> MEEnergyPresentation.text("color", MEEnergyPresentation.colorName(color.getIntValue())))
-                .asWidget()
-                .pos(8, 72)
-                .addTooltipLine(MEEnergyPresentation.text("paint_note")));
-        panel.child(
-            IKey.dynamic(() -> MEEnergyPresentation.text("faces." + faces.getIntValue()))
-                .asWidget()
-                .pos(8, 88)
+            MachineGuiTheme
+                .label(
+                    IKey.dynamic(() -> MEEnergyPresentation.text("faces." + faces.getIntValue())),
+                    MachineGuiTheme.MUTED)
+                .pos(13, 90)
                 .addTooltipLine(MEEnergyPresentation.text("faces_note")));
         panel.child(
-            IKey.dynamic(() -> fault.getIntValue() == 0 ? "" : MEEnergyPresentation.text("fault"))
-                .asWidget()
-                .pos(8, 122)
+            MachineGuiTheme
+                .label(
+                    IKey.dynamic(
+                        () -> fault.getIntValue() == 0 ? MEEnergyPresentation.text("network." + network.getIntValue())
+                            : MEEnergyPresentation.text("fault")),
+                    MachineGuiTheme.MUTED)
+                .color(() -> fault.getIntValue() == 0 ? MachineGuiTheme.MUTED : MachineGuiTheme.WARNING)
+                .alignment(Alignment.CenterRight)
+                .size(86, 11)
                 .scale(0.8f)
-                .maxWidth(270));
-        panel.child(
-            IKey.dynamic(() -> MEEnergyPresentation.text("loss_note"))
-                .asWidget()
-                .pos(8, 104)
-                .scale(0.65f)
-                .maxWidth(270));
+                .pos(133, 32)
+                .addTooltipLine(MEEnergyPresentation.text("loss_note")));
         return panel;
     }
 }

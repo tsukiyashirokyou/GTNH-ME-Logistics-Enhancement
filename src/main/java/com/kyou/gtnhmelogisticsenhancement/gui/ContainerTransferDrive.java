@@ -63,11 +63,11 @@ public final class ContainerTransferDrive extends Container implements DriveGuiL
         for (int row = 0; row < 3; row++) {
             for (int column = 0; column < 9; column++) {
                 this.addSlotToContainer(
-                    new Slot(player.inventory, column + row * 9 + 9, 9 + column * 18, 169 + row * 18));
+                    new Slot(player.inventory, column + row * 9 + 9, 9 + column * 18, 163 + row * 18));
             }
         }
         for (int column = 0; column < 9; column++) {
-            this.addSlotToContainer(new Slot(player.inventory, column, 9 + column * 18, 223));
+            this.addSlotToContainer(new Slot(player.inventory, column, 9 + column * 18, 217));
         }
         this.positionSlots();
     }

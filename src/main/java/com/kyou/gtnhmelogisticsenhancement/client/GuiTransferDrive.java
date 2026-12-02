@@ -2,6 +2,7 @@ package com.kyou.gtnhmelogisticsenhancement.client;
 
 import java.util.UUID;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.client.gui.inventory.GuiContainer;
@@ -17,6 +18,7 @@ import com.kyou.gtnhmelogisticsenhancement.gui.ConfigurationInput;
 import com.kyou.gtnhmelogisticsenhancement.gui.ContainerTransferDrive;
 import com.kyou.gtnhmelogisticsenhancement.gui.DriveGuiAction;
 import com.kyou.gtnhmelogisticsenhancement.gui.DriveGuiNetwork;
+import com.kyou.gtnhmelogisticsenhancement.gui.MachineGuiTheme;
 import com.kyou.gtnhmelogisticsenhancement.tile.DriveSlotLayout;
 
 import cpw.mods.fml.relauncher.Side;
@@ -51,8 +53,8 @@ public final class GuiTransferDrive extends GuiContainer {
     public GuiTransferDrive(final ContainerTransferDrive container) {
         super(container);
         this.container = container;
-        this.xSize = 320;
-        this.ySize = 240;
+        this.xSize = 318;
+        this.ySize = 236;
     }
 
     private static String tr(final String key, final Object... arguments) {
@@ -99,19 +101,19 @@ public final class GuiTransferDrive extends GuiContainer {
         this.button(11, 62, 104, 51, tr("automatic"));
         this.button(12, 115, 104, 51, tr("specific"));
         this.button(13, 9, 124, 157, "");
-        this.button(14, 118, 146, 48, tr("apply"));
+        this.button(14, 133, 142, 33, tr("apply"));
         this.button(15, 183, 91, 28, "<");
         this.button(16, 284, 91, 28, ">");
         this.button(17, 257, 167, 55, tr("save"));
         this.button(18, 183, 187, 129, tr("delete"));
         this.button(19, 137, 64, 29, tr("set"));
         this.button(CHECK_CYCLES_BUTTON, 242, 3, 70, tr("check_cycles"));
-        this.buttonList.add(new GuiButton(9, this.guiLeft + 142, this.guiTop + 79, 24, 14, tr("set")));
+        this.buttonList.add(new DriveButton(9, 142, 79, 24, 14, tr("set")));
         for (int row = 0; row < 4; row++) {
             this.button(20 + row, 203, 23 + row * 17, 109, "");
             this.button(30 + row, 183, 23 + row * 17, 18, "");
         }
-        this.period = this.field(9, 147, 65, ConfigurationInput.MAX_NUMBER_LENGTH);
+        this.period = this.field(70, 143, 60, ConfigurationInput.MAX_NUMBER_LENGTH);
         this.name = this.field(183, 135, 129, ConfigurationInput.MAX_TEXT_BYTES);
         this.priority = this.field(183, 168, 69, ConfigurationInput.MAX_NUMBER_LENGTH);
         this.storagePriority = this.field(60, 65, 76, ConfigurationInput.MAX_NUMBER_LENGTH);
@@ -123,12 +125,15 @@ public final class GuiTransferDrive extends GuiContainer {
     }
 
     private void button(final int id, final int x, final int y, final int width, final String label) {
-        this.buttonList.add(new GuiButton(id, this.guiLeft + x, this.guiTop + y, width, 16, label));
+        this.buttonList.add(new DriveButton(id, x, y, width, 16, label));
     }
 
     private GuiTextField field(final int x, final int y, final int width, final int length) {
         final GuiTextField field = new GuiTextField(this.fontRendererObj, this.guiLeft + x, this.guiTop + y, width, 14);
         field.setMaxStringLength(length);
+        field.setEnableBackgroundDrawing(false);
+        field.setTextColor(MachineGuiTheme.TEXT);
+        field.setDisabledTextColour(MachineGuiTheme.MUTED);
         return field;
     }
 
@@ -213,6 +218,10 @@ public final class GuiTransferDrive extends GuiContainer {
         final NBTTagCompound target = this.selected();
         this.name.setText(target == null ? "" : targetName(target));
         this.priority.setText(target == null ? "" : Integer.toString(target.getInteger("priority")));
+        this.name.setVisible(target != null);
+        this.priority.setVisible(target != null);
+        this.name.setFocused(false);
+        this.priority.setFocused(false);
         this.editorRevision = this.state()
             .getLong("revision");
     }
@@ -276,7 +285,8 @@ public final class GuiTransferDrive extends GuiContainer {
                     && button.id != this.state()
                         .getInteger("page");
             } else if (button.id == 17 || button.id == 18) {
-                button.enabled &= this.selected() != null;
+                button.visible = this.selected() != null;
+                button.enabled &= button.visible;
             } else if (button.id == 13) {
                 button.displayString = tr(
                     "access",
@@ -305,12 +315,7 @@ public final class GuiTransferDrive extends GuiContainer {
                     button.displayString = checkbox ? (this.isChosen(target.getString("id")) ? "x" : "-")
                         : this.fontRendererObj.trimStringToWidth(
                             (target.getBoolean("cycleDetected") ? "! " : "") + (target.getString("id")
-                                .equals(this.selectedId) ? ">" : "") + (index + 1)
-                                + ". "
-                                + targetName(target)
-                                + " ["
-                                + target.getInteger("priority")
-                                + "]",
+                                .equals(this.selectedId) ? "> " : "") + targetName(target),
                             101 - this.fontRendererObj.getStringWidth(failureMarker)) + failureMarker;
                 }
             }
@@ -526,22 +531,33 @@ public final class GuiTransferDrive extends GuiContainer {
 
     @Override
     protected void drawGuiContainerBackgroundLayer(final float partialTicks, final int mouseX, final int mouseY) {
-        drawRect(this.guiLeft, this.guiTop, this.guiLeft + this.xSize, this.guiTop + this.ySize, 0xFFB9BCC0);
-        drawRect(this.guiLeft + 176, this.guiTop + 4, this.guiLeft + 177, this.guiTop + 237, 0xFF6A717A);
+        this.surface(0, 0, this.xSize, this.ySize, MachineGuiTheme.FRAME);
+        this.surface(1, 1, this.xSize - 1, this.ySize - 1, MachineGuiTheme.PANEL);
+        this.surface(1, 1, this.xSize - 1, 20, MachineGuiTheme.HEADER);
+        this.surface(1, 20, this.xSize - 1, 21, MachineGuiTheme.ACCENT);
+        this.surface(6, 41, 172, 102, MachineGuiTheme.SURFACE);
+        this.surface(6, 102, 172, 160, MachineGuiTheme.INSET);
+        this.surface(179, 22, 314, 109, MachineGuiTheme.SURFACE);
+        this.surface(179, 111, 314, 205, MachineGuiTheme.SURFACE);
+        this.surface(179, 207, 314, 232, MachineGuiTheme.INSET);
         for (final Object element : this.container.inventorySlots) {
             final net.minecraft.inventory.Slot slot = (net.minecraft.inventory.Slot) element;
             if (slot.xDisplayPosition >= 0) {
                 final int x = this.guiLeft + slot.xDisplayPosition;
                 final int y = this.guiTop + slot.yDisplayPosition;
-                drawRect(x - 1, y - 1, x + 17, y + 17, 0xFF565C63);
-                drawRect(x, y, x + 16, y + 16, 0xFF91969C);
+                drawRect(x - 1, y - 1, x + 17, y + 17, MachineGuiTheme.FRAME);
+                drawRect(x, y, x + 16, y + 16, MachineGuiTheme.INSET);
             }
         }
     }
 
+    private void surface(final int left, final int top, final int right, final int bottom, final int color) {
+        drawRect(this.guiLeft + left, this.guiTop + top, this.guiLeft + right, this.guiTop + bottom, color);
+    }
+
     @Override
     protected void drawGuiContainerForegroundLayer(final int mouseX, final int mouseY) {
-        this.line(tr("title"), 9, 7, 162);
+        this.line(tr("title"), 9, 7, 165, MachineGuiTheme.WHITE);
         this.line(
             tr(
                 "targets",
@@ -549,10 +565,11 @@ public final class GuiTransferDrive extends GuiContainer {
                     .tagCount()),
             183,
             7,
-            57);
+            57,
+            MachineGuiTheme.WHITE);
         final int group = this.state()
             .getInteger("page");
-        this.line(tr("storage_priority_short", group + 1), 9, 68, 47);
+        this.line(tr("storage_priority_short"), 9, 68, 47);
         this.line(
             tr(
                 "route",
@@ -580,7 +597,7 @@ public final class GuiTransferDrive extends GuiContainer {
             9,
             93,
             162);
-        this.line(tr("period_short", group + 1), 79, 151, 36);
+        this.line(tr("period_short"), 9, 146, 58);
         this.line(
             (this.targetPage + 1) + " / "
                 + Math.max(
@@ -590,21 +607,15 @@ public final class GuiTransferDrive extends GuiContainer {
             224,
             95,
             56);
-        final NBTTagCompound selected = this.selected();
-        if (selected != null) {
-            this.line(
-                tr(
-                    "location",
-                    selected.getInteger("dimension"),
-                    selected.getInteger("x"),
-                    selected.getInteger("y"),
-                    selected.getInteger("z")),
-                183,
-                113,
-                129);
-        }
-        this.line(tr("name"), 183, 125, 129);
-        this.line(tr("priority"), 183, 157, 129);
+        if (this.selected() != null) {
+            this.line(tr("name"), 183, 125, 129);
+            this.line(tr("priority"), 183, 157, 129);
+        } else if (this.targets()
+            .tagCount() > 0) {
+                this.line(tr("select_target"), 183, 121, 129);
+            } else {
+                this.line(tr("empty_targets"), 183, 49, 129);
+            }
         this.line(
             tr(
                 "source",
@@ -612,36 +623,51 @@ public final class GuiTransferDrive extends GuiContainer {
                     this.state()
                         .getBoolean("connected") ? "active" : "offline")),
             183,
-            207,
+            210,
             129);
-        this.line(
-            tr(
-                this.state()
-                    .getBoolean("recovery") ? "recovery"
-                        : this.state()
-                            .getBoolean("locked") ? "locked"
-                                : this.state()
-                                    .getBoolean("connected")
-                                    && this.state()
-                                        .getBoolean("configured") ? "ready" : "not_ready"),
-            183,
-            218,
-            129);
-        this.line(this.feedbackText(), 183, 229, 129);
+        this.line(this.statusLine(), 183, 221, 129);
+    }
+
+    private String statusLine() {
+        if (this.state().getBoolean("recovery")) return tr("recovery");
+        if (this.state().getBoolean("locked")) return tr("locked");
+        final String feedback = this.feedbackText();
+        return feedback.equals(tr("ok")) ? this.schedulerStatus() : feedback;
     }
 
     private void line(final String text, final int x, final int y, final int width) {
-        this.fontRendererObj.drawString(this.fontRendererObj.trimStringToWidth(text, width), x, y, 0x202830);
+        this.line(text, x, y, width, MachineGuiTheme.TEXT);
+    }
+
+    private void line(final String text, final int x, final int y, final int width, final int color) {
+        this.fontRendererObj.drawString(this.fontRendererObj.trimStringToWidth(text, width), x, y, color);
+    }
+
+    private void drawField(final GuiTextField field) {
+        if (!field.getVisible()) return;
+        final int x = field.xPosition;
+        final int y = field.yPosition;
+        drawRect(
+            x - 3,
+            y - 1,
+            x + field.width,
+            y + field.height,
+            field.isFocused() ? MachineGuiTheme.HEADER : MachineGuiTheme.FRAME);
+        drawRect(x - 2, y, x + field.width - 1, y + field.height - 1, MachineGuiTheme.SURFACE);
+        // With the vanilla background disabled, GuiTextField uses its top-left position as the text origin.
+        field.yPosition += 3;
+        field.drawTextBox();
+        field.yPosition -= 3;
     }
 
     @Override
     public void drawScreen(final int mouseX, final int mouseY, final float partialTicks) {
         super.drawScreen(mouseX, mouseY, partialTicks);
-        this.period.drawTextBox();
-        this.name.drawTextBox();
-        this.priority.drawTextBox();
-        this.storagePriority.drawTextBox();
-        this.fillPercent.drawTextBox();
+        this.drawField(this.period);
+        this.drawField(this.name);
+        this.drawField(this.priority);
+        this.drawField(this.storagePriority);
+        this.drawField(this.fillPercent);
         if (mouseY >= this.guiTop + 23 && mouseY < this.guiTop + 39) {
             for (int group = 0; group < DriveSlotLayout.GROUP_COUNT; group++) {
                 final int tabX = this.guiLeft + 10 + group * 20;
@@ -692,8 +718,8 @@ public final class GuiTransferDrive extends GuiContainer {
             this.drawHoveringText(lines, mouseX, mouseY, this.fontRendererObj);
         }
         if (mouseX >= this.guiLeft + 9 && mouseX < this.guiLeft + 167
-            && mouseY >= this.guiTop + 146
-            && mouseY < this.guiTop + 163) {
+            && mouseY >= this.guiTop + 142
+            && mouseY < this.guiTop + 159) {
             final java.util.List<String> lines = new java.util.ArrayList<>();
             lines.add(
                 tr(
@@ -776,7 +802,7 @@ public final class GuiTransferDrive extends GuiContainer {
                 }
             }
             lines.add(tr("status", this.schedulerStatus()));
-            lines.add(tr("not_proof"));
+            if (mouseY >= this.guiTop + 207) lines.add(this.feedbackText());
             if (mouseY < this.guiTop + 91 || mouseY >= this.guiTop + 204
                 || mouseY >= this.guiTop + 111 && mouseY < this.guiTop + 123) {
                 this.drawHoveringText(lines, mouseX, mouseY, this.fontRendererObj);
@@ -817,5 +843,35 @@ public final class GuiTransferDrive extends GuiContainer {
     public void onGuiClosed() {
         Keyboard.enableRepeatEvents(false);
         super.onGuiClosed();
+    }
+
+    private final class DriveButton extends GuiButton {
+
+        private DriveButton(final int id, final int x, final int y, final int width, final int height,
+            final String label) {
+            super(id, GuiTransferDrive.this.guiLeft + x, GuiTransferDrive.this.guiTop + y, width, height, label);
+        }
+
+        @Override
+        public void drawButton(final Minecraft minecraft, final int mouseX, final int mouseY) {
+            if (!this.visible) return;
+            this.field_146123_n = mouseX >= this.xPosition && mouseX < this.xPosition + this.width
+                && mouseY >= this.yPosition
+                && mouseY < this.yPosition + this.height;
+            final boolean selected = this.id < DriveSlotLayout.GROUP_COUNT && this.id == GuiTransferDrive.this.state()
+                .getInteger("page");
+            final int fill = selected ? MachineGuiTheme.HEADER
+                : !this.enabled ? MachineGuiTheme.SURFACE
+                    : this.field_146123_n ? MachineGuiTheme.HOVER : MachineGuiTheme.CONTROL;
+            final int color = selected ? MachineGuiTheme.WHITE
+                : this.enabled ? MachineGuiTheme.TEXT : MachineGuiTheme.MUTED;
+            drawRect(this.xPosition, this.yPosition, this.xPosition + this.width, this.yPosition + this.height, fill);
+            final String label = minecraft.fontRenderer.trimStringToWidth(this.displayString, this.width - 4);
+            minecraft.fontRenderer.drawString(
+                label,
+                this.xPosition + (this.width - minecraft.fontRenderer.getStringWidth(label)) / 2,
+                this.yPosition + (this.height - 8) / 2,
+                color);
+        }
     }
 }

@@ -1,6 +1,7 @@
 package com.kyou.gtnhmelogisticsenhancement.distributed;
 
 import java.io.IOException;
+import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
@@ -15,11 +16,11 @@ import net.minecraftforge.fluids.FluidStack;
 
 import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.drawable.FluidDrawable;
-import com.cleanroommc.modularui.drawable.GuiTextures;
 import com.cleanroommc.modularui.drawable.ItemDrawable;
 import com.cleanroommc.modularui.factory.PosGuiData;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.UISettings;
+import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.sync.DoubleSyncValue;
 import com.cleanroommc.modularui.value.sync.IntSyncValue;
 import com.cleanroommc.modularui.value.sync.InteractionSyncHandler;
@@ -27,9 +28,12 @@ import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.value.sync.SyncHandler;
 import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
+import com.cleanroommc.modularui.widgets.SlotGroupWidget;
 import com.cleanroommc.modularui.widgets.slot.ItemSlot;
 import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
+import com.kyou.gtnhmelogisticsenhancement.gui.CompactAmount;
+import com.kyou.gtnhmelogisticsenhancement.gui.MachineGuiTheme;
 
 /** Shared MUI2 construction, following GT's own common-side GUI factories. No net.minecraft.client references. */
 public final class DistributedOutputGui {
@@ -40,10 +44,9 @@ public final class DistributedOutputGui {
         final PanelSyncManager sync, final UISettings settings, final boolean fluid,
         final Function<K, DisplayIcon> icons) {
         settings.canInteractWith(bus::canConfigure);
-        final ModularPanel panel = ModularPanel
-            .defaultPanel(fluid ? "distributedFluidHatch" : "distributedItemBus", 306, 316)
-            .bindPlayerInventory();
         final ViewSync<K> view = new ViewSync<>(bus, sync, fluid, icons);
+        final ModularPanel panel = MachineGuiTheme
+            .panel(fluid ? "distributedFluidHatch" : "distributedItemBus", 232, 230, IKey.lang(view.prefix + "name"));
         sync.syncValue("busView", view);
         final IntSyncValue partitions = new IntSyncValue(
             () -> bus.state()
@@ -61,10 +64,11 @@ public final class DistributedOutputGui {
                     .locked() && value >= 2 && value <= DistributedOutputState.MAX_PERIOD_SECONDS)
                     bus.configurePeriod(DistributedOutputState.ticksFromSeconds(value));
             }).allowC2S();
+
+        panel.child(MachineGuiTheme.surface(8, 25, 216, 29, MachineGuiTheme.SURFACE));
         panel.child(
-            IKey.lang(view.prefix + "name")
-                .asWidget()
-                .pos(8, 6));
+            MachineGuiTheme.label(IKey.lang("gtnhmelogisticsenhancement.output.cell"), MachineGuiTheme.MUTED)
+                .pos(12, 27));
         panel.child(new ItemSlot().slot(new ModularSlot(bus.machine().inventoryHandler, 0) {
 
             @Override
@@ -79,92 +83,128 @@ public final class DistributedOutputGui {
                     .locked() && super.canTakeStack(player);
             }
         }.singletonSlotGroup())
-            .pos(8, 23)
-            .addTooltipLine(view.text("card_note"))
-            .addTooltipLine(view.text("card_contents_note")));
+            .background(MachineGuiTheme.SLOT)
+            .pos(13, 36)
+            .tooltipDynamic(tooltip -> {
+                tooltip.addLine(view.text("card_note"));
+                tooltip.addLine(view.text("card_contents_note"));
+                if (!view.validCard) tooltip.addLine(DistributedOutputText.capacity(false));
+            }));
         panel.child(
-            IKey.lang(view.prefix + "partitions")
-                .asWidget()
-                .pos(34, 24));
+            MachineGuiTheme.label(IKey.lang(view.prefix + "partitions"), MachineGuiTheme.MUTED)
+                .pos(40, 27));
         panel.child(
             new TextFieldWidget().value(partitions)
                 .numbersInt(1, 16)
                 .acceptsExpressions(false)
                 .setMaxLength(2)
-                .size(24, 14)
-                .pos(97, 24));
+                .setTextColor(MachineGuiTheme.TEXT)
+                .background(MachineGuiTheme.SLOT)
+                .size(43, 13)
+                .pos(40, 38));
         panel.child(
-            IKey.lang(view.prefix + "period")
-                .asWidget()
-                .pos(134, 24));
+            MachineGuiTheme.label(IKey.lang(view.prefix + "period"), MachineGuiTheme.MUTED)
+                .pos(100, 27));
         panel.child(
             new TextFieldWidget().value(period)
                 .numbersDouble(2, DistributedOutputState.MAX_PERIOD_SECONDS)
                 .acceptsExpressions(false)
                 .setMaxLength(12)
-                .size(72, 14)
-                .pos(216, 24));
+                .setTextColor(MachineGuiTheme.TEXT)
+                .background(MachineGuiTheme.SLOT)
+                .size(68, 13)
+                .pos(100, 38));
         panel.child(
-            IKey.dynamic(
-                () -> view.text("network", DistributedOutputText.network(view.active, view.powered, view.booting)))
-                .asWidget()
-                .pos(8, 47)
-                .maxWidth(288));
+            MachineGuiTheme.label(IKey.dynamic(view::status), MachineGuiTheme.MUTED)
+                .color(() -> view.fault.isEmpty() && view.validCard ? MachineGuiTheme.MUTED : MachineGuiTheme.WARNING)
+                .alignment(Alignment.Center)
+                .size(51, 28)
+                .maxWidth(51)
+                .scale(0.8f)
+                .pos(171, 25)
+                .tooltipDynamic(tooltip -> {
+                    tooltip.addLine(
+                        view.text("network", DistributedOutputText.network(view.active, view.powered, view.booting)));
+                    if (!view.fault.isEmpty()) tooltip.addLine(DistributedOutputText.diagnostic(view.fault));
+                    if (!view.validCard) tooltip.addLine(DistributedOutputText.capacity(false));
+                }));
+
+        panel.child(MachineGuiTheme.surface(8, 57, 216, 14, MachineGuiTheme.INSET));
         panel.child(
-            IKey.dynamic(() -> view.text("capacity", view.total, view.capacity, view.quota))
-                .asWidget()
-                .pos(8, 60)
-                .scale(0.7f)
-                .maxWidth(288));
+            MachineGuiTheme
+                .label(
+                    IKey.dynamic(() -> view.text("stock", view.shortTotal, view.shortCapacity)),
+                    MachineGuiTheme.TEXT)
+                .pos(13, 60)
+                .tooltipDynamic(tooltip -> {
+                    tooltip.addLine(view.text("stock_exact", view.total, view.capacity));
+                    tooltip.addLine(view.text("quota", view.quota));
+                }));
+
+        panel.child(MachineGuiTheme.surface(8, 73, 216, 63, MachineGuiTheme.SURFACE));
+        panel.child(stockTab(view, false, IKey.lang(view.prefix + "normal")).pos(8, 73));
         panel.child(
-            IKey.lang(view.prefix + "normal")
-                .asWidget()
-                .pos(8, 75));
-        panel.child(
-            IKey.dynamic(() -> view.text("emergency", view.emergencyCount, view.emergencyTotal))
-                .asWidget()
-                .pos(122, 75)
-                .scale(0.7f)
-                .maxWidth(176));
+            stockTab(view, true, IKey.dynamic(() -> view.text("retained", view.emergencyCount))).pos(117, 73)
+                .tooltipDynamic(tooltip -> {
+                    tooltip.addLine(view.text("quantity", view.emergencyTotal));
+                    tooltip.addLine(view.text("emergency_note"));
+                }));
         for (int slot = 0; slot < 16; slot++) {
-            addReadOnly(panel, view, slot, 8 + slot % 4 * 26, 90 + slot / 4 * 25);
-            addReadOnly(panel, view, 16 + slot, 128 + slot % 4 * 26, 90 + slot / 4 * 25);
+            final int x = 19 + slot % 8 * 25;
+            final int y = 89 + slot / 8 * 23;
+            addReadOnly(panel, view, slot, x, y);
+            addReadOnly(panel, view, 16 + slot, x, y);
         }
         panel.child(
-            new ButtonWidget<>().size(20, 16)
-                .pos(239, 94)
-                .child(
-                    IKey.str("<")
-                        .asWidget()
-                        .center())
-                .syncHandler(
-                    new InteractionSyncHandler()
-                        .setOnMousePressed(mouse -> { if (authorized(bus, sync)) view.movePage(-1); })));
+            MachineGuiTheme.label(IKey.lang("container.inventory"), MachineGuiTheme.MUTED)
+                .pos(35, 138));
+        panel.child(pageButton(bus, view, -1).pos(123, 136));
         panel.child(
-            new ButtonWidget<>().size(20, 16)
-                .pos(265, 94)
-                .child(
-                    IKey.str(">")
-                        .asWidget()
-                        .center())
-                .syncHandler(
-                    new InteractionSyncHandler()
-                        .setOnMousePressed(mouse -> { if (authorized(bus, sync)) view.movePage(1); })));
+            MachineGuiTheme
+                .label(IKey.dynamic(() -> view.text("page", view.page + 1, view.pages)), MachineGuiTheme.MUTED)
+                .alignment(Alignment.Center)
+                .size(40, 12)
+                .pos(139, 136)
+                .setEnabledIf(widget -> view.showRetained && view.pages > 1));
+        panel.child(pageButton(bus, view, 1).pos(181, 136));
         panel.child(
-            IKey.dynamic(() -> view.text("page", view.page + 1, view.pages))
-                .asWidget()
-                .pos(239, 116));
-        panel.child(
-            IKey.dynamic(() -> view.text("card_state", DistributedOutputText.capacity(view.validCard)))
-                .asWidget()
-                .pos(8, 194));
-        panel.child(
-            IKey.dynamic(() -> view.text("diagnostic", DistributedOutputText.diagnostic(view.fault)))
-                .asWidget()
-                .pos(8, 207)
-                .scale(0.7f)
-                .maxWidth(288));
+            SlotGroupWidget.playerInventory((index, slot) -> slot.background(MachineGuiTheme.SLOT))
+                .pos(35, 148));
         return panel;
+    }
+
+    private static ButtonWidget<?> stockTab(final ViewSync<?> view, final boolean retained, final IKey caption) {
+        return MachineGuiTheme.button()
+            .size(107, 14)
+            .child(
+                MachineGuiTheme.label(caption, MachineGuiTheme.TEXT)
+                    .color(() -> view.showRetained == retained ? MachineGuiTheme.WHITE : MachineGuiTheme.TEXT)
+                    .alignment(Alignment.Center)
+                    .full())
+            .onUpdateListener(button -> {
+                final boolean selected = view.showRetained == retained;
+                button.background(selected ? MachineGuiTheme.SELECTED_BUTTON : MachineGuiTheme.BUTTON);
+                button.hoverBackground(selected ? MachineGuiTheme.SELECTED_BUTTON : MachineGuiTheme.HOVER_BUTTON);
+            })
+            .onMousePressed(mouse -> {
+                if (mouse != 0) return false;
+                view.showRetained = retained;
+                return true;
+            });
+    }
+
+    private static ButtonWidget<?> pageButton(final DistributedOutputHost<?> bus, final ViewSync<?> view,
+        final int delta) {
+        return MachineGuiTheme.button()
+            .size(16, 12)
+            .child(
+                MachineGuiTheme.label(IKey.str(delta < 0 ? "<" : ">"), MachineGuiTheme.TEXT)
+                    .alignment(Alignment.Center)
+                    .full())
+            .setEnabledIf(widget -> view.showRetained && view.pages > 1)
+            .syncHandler(
+                new InteractionSyncHandler().setOnMousePressed(
+                    mouse -> { if (mouse.mouseButton == 0 && authorized(bus, view.panel)) view.movePage(delta); }));
     }
 
     private static boolean authorized(final DistributedOutputHost<?> bus, final PanelSyncManager sync) {
@@ -172,38 +212,41 @@ public final class DistributedOutputGui {
             || bus.canConfigure(sync.getPlayer()) && sync.getPlayer().openContainer == sync.getContainer();
     }
 
-    private static <K> void addReadOnly(final ModularPanel panel, final ViewSync<K> view, final int index, final int x,
+    private static void addReadOnly(final ModularPanel panel, final ViewSync<?> view, final int index, final int x,
         final int y) {
+        final boolean retained = index >= 16;
         final ItemDrawable icon = new ItemDrawable();
         final FluidDrawable fluidIcon = new FluidDrawable();
         panel.child(
-            new Widget<>().size(18)
+            new Widget<>().name("stock_" + index)
+                .size(18)
                 .pos(x, y)
-                .background(GuiTextures.SLOT_ITEM, icon, fluidIcon)
+                .background(MachineGuiTheme.SLOT, icon, fluidIcon)
                 .onUpdateListener(widget -> {
                     final DisplayIcon display = view.icons[index];
                     icon.setItem(display == null ? null : display.item);
                     fluidIcon.setFluid(display == null ? null : display.fluid);
                 })
+                .setEnabledIf(widget -> view.showRetained == retained)
                 .tooltipDynamic(tooltip -> {
                     final DisplayIcon stack = view.icons[index];
-                    tooltip.addLine(
-                        stack == null ? view.text(index < 16 && index >= view.partitions ? "disabled" : "empty")
-                            : stack.name());
+                    final boolean inactive = !retained && index >= view.partitions;
+                    tooltip.addLine(stack == null ? view.text(inactive ? "disabled" : "empty") : stack.name());
                     if (stack != null) {
-                        tooltip.addLine(view.text("quantity", Long.toString(view.quantities[index])));
-                        tooltip.addLine(view.text("quota", Long.toString(view.quota)));
-                        if (view.quantities[index] >= view.quota) tooltip.addLine(view.text("over_quota"));
-                        if (index < 16 && index >= view.partitions) tooltip.addLine(view.text("legacy"));
+                        tooltip.addLine(view.text("quantity", view.quantities[index]));
+                        if (!retained) tooltip.addLine(view.text("quota", view.quota));
+                        if (!retained && view.quantities[index] >= view.quota) tooltip.addLine(view.text("over_quota"));
+                        if (inactive) tooltip.addLine(view.text("legacy"));
                     }
                 }));
         panel.child(
-            IKey.dynamic(
-                () -> view.quantities[index] == 0 ? index < 16 && index >= view.partitions ? "x" : ""
-                    : (index < 16 && index >= view.partitions ? "*" : "") + Long.toString(view.quantities[index]))
-                .asWidget()
-                .pos(x, y + 18)
-                .scale(0.5f));
+            MachineGuiTheme.label(IKey.dynamic(() -> view.quantityLabel(index)), MachineGuiTheme.MUTED)
+                .color(() -> !retained && index >= view.partitions ? MachineGuiTheme.WARNING : MachineGuiTheme.MUTED)
+                .alignment(Alignment.TopCenter)
+                .size(25, 6)
+                .scale(0.65f)
+                .pos(x - 3, y + 18)
+                .setEnabledIf(widget -> view.showRetained == retained));
     }
 
     /** S2C only, <=32 single-item icons, no stock editing endpoint and no full emergency/card-NBT synchronization. */
@@ -217,6 +260,10 @@ public final class DistributedOutputGui {
         private final boolean fluid;
         private final String prefix;
         private final long[] quantities = new long[32];
+        private final String[] shortQuantities = new String[32];
+        private String shortTotal = "0";
+        private String shortCapacity = "0";
+        private boolean showRetained;
         private String total = "0";
         private String emergencyTotal = "0";
         private String fault = "";
@@ -233,7 +280,7 @@ public final class DistributedOutputGui {
         private boolean active;
         private boolean powered;
         private boolean booting;
-        private boolean validCard;
+        private boolean validCard = true;
 
         private ViewSync(final DistributedOutputHost<K> bus, final PanelSyncManager panel, final boolean fluid,
             final Function<K, DisplayIcon> factory) {
@@ -246,6 +293,19 @@ public final class DistributedOutputGui {
 
         private String text(final String key, final Object... args) {
             return StatCollector.translateToLocalFormatted(this.prefix + key, args);
+        }
+
+        private String status() {
+            if (!this.fault.isEmpty() || !this.validCard)
+                return StatCollector.translateToLocal("gtnhmelogisticsenhancement.output.attention");
+            if (this.powered && !this.active && !this.booting)
+                return StatCollector.translateToLocal("gtnhmelogisticsenhancement.output.waiting");
+            return DistributedOutputText.network(this.active, this.powered, this.booting);
+        }
+
+        private String quantityLabel(final int index) {
+            if (this.quantities[index] != 0) return this.shortQuantities[index];
+            return index < 16 && index >= this.partitions ? "-" : "";
         }
 
         private void movePage(final int delta) {
@@ -349,6 +409,8 @@ public final class DistributedOutputGui {
             this.quota = buffer.readLong();
             this.total = buffer.readStringFromBuffer(64);
             this.emergencyTotal = buffer.readStringFromBuffer(64);
+            this.shortTotal = CompactAmount.format(new BigInteger(this.total), 1);
+            this.shortCapacity = CompactAmount.format(this.capacity);
             this.fault = buffer.readStringFromBuffer(128);
             this.emergencyCount = buffer.readInt();
             this.page = buffer.readInt();
@@ -359,7 +421,11 @@ public final class DistributedOutputGui {
             this.validCard = buffer.readBoolean();
             for (int index = 0; index < 32; index++) {
                 this.icons[index] = DisplayIcon.read(buffer, this.fluid);
-                this.quantities[index] = buffer.readLong();
+                final long quantity = buffer.readLong();
+                if (quantity != this.quantities[index]) {
+                    this.quantities[index] = quantity;
+                    this.shortQuantities[index] = CompactAmount.format(quantity);
+                }
             }
         }
 
